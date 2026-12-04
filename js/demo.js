@@ -1,0 +1,212 @@
+// ?demo modu: örnek veri ve supabase-js'in panelde kullanılan alt kümesini taklit eden bellek içi istemci.
+// Kurallar (karar, paylaşıldı, takvim kilidi, istek metni) 004 migration'ıyla aynı; testler window.__demo'yu okur.
+
+import { isoHafta } from './kanit-hesap.js';
+
+const simdi = () => new Date().toISOString();
+const kopya = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
+const hata = (message, code = 'P0001') => ({ data: null, error: { message, code } });
+
+const VARSAYILAN = {
+  icerik: () => ({ marka_kod: 'bkt', secenekler: [], secilen: null, kural_hatasi: false, yayin_zamani: null, metinler: {}, medya: [] }),
+  takvim: () => ({ marka_kod: 'bkt', durum: 'oneri', kaynak: 'stratejist', icerik_id: null, istek_id: null, notlar: null, kanca: null }),
+  istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null }),
+  kanit_not: () => ({ dakika: null, notu: null }),
+};
+const TAKVIM_KILITLI = ['tarih', 'baslik', 'kanca', 'format', 'ayak', 'durum'];
+
+function denetle(tablo, satir) {
+  if (tablo === 'istek') {
+    const n = [...String(satir.metin || '').trim()].length;
+    if (n < 3 || n > 2000) return 'new row for relation "istek" violates check constraint "istek_metin_check"';
+  }
+  if (tablo === 'kanit_not' && !/^\d{4}-W\d{2}$/.test(satir.hafta || '')) return 'new row for relation "kanit_not" violates check constraint "kanit_not_hafta_check"';
+  return null;
+}
+
+function sorgu(veri, tablo) {
+  const filtreler = []; const siralar = []; let sinir = null; let tek = null; let islem = { tur: 'select' }; let donder = false;
+  const b = {
+    select() { if (islem.tur !== 'select') donder = true; return b; },
+    eq(k, v) { filtreler.push((r) => r[k] === v); return b; },
+    in(k, a) { filtreler.push((r) => a.includes(r[k])); return b; },
+    gte(k, v) { filtreler.push((r) => r[k] >= v); return b; },
+    lte(k, v) { filtreler.push((r) => r[k] <= v); return b; },
+    order(k, o = {}) { siralar.push([k, o.ascending !== false]); return b; },
+    limit(n) { sinir = n; return b; },
+    maybeSingle() { tek = 'belki'; return b; },
+    single() { tek = 'kesin'; return b; },
+    insert(x) { islem = { tur: 'insert', x }; return b; },
+    update(x) { islem = { tur: 'update', x }; return b; },
+    upsert(x, o = {}) { islem = { tur: 'upsert', x, anahtar: o.onConflict || 'id' }; return b; },
+    then(coz, red) { return Promise.resolve().then(calistir).then(coz, red); },
+  };
+  function sonuc(liste) {
+    if (tek === 'belki') return { data: kopya(liste[0] ?? null), error: null };
+    if (tek === 'kesin') return liste.length === 1 ? { data: kopya(liste[0]), error: null } : hata('JSON object requested, multiple (or no) rows returned', 'PGRST116');
+    return { data: kopya(liste), error: null };
+  }
+  function calistir() {
+    const satirlar = (veri[tablo] ||= []);
+    window.__demo.cagrilar.push({ tablo, tur: islem.tur, x: kopya(islem.x) });
+    if (islem.tur === 'select') {
+      let liste = satirlar.filter((r) => filtreler.every((f) => f(r)));
+      for (const [k, artan] of [...siralar].reverse()) {
+        liste = [...liste].sort((a, c) => (a[k] === c[k] ? 0 : (a[k] > c[k] ? 1 : -1)) * (artan ? 1 : -1));
+      }
+      if (sinir != null) liste = liste.slice(0, sinir);
+      return sonuc(liste);
+    }
+    if (islem.tur === 'insert' || islem.tur === 'upsert') {
+      const eklenen = [];
+      for (const o of [].concat(islem.x)) {
+        const var_ = islem.tur === 'upsert' ? satirlar.find((r) => r[islem.anahtar] === o[islem.anahtar]) : null;
+        if (var_) { Object.assign(var_, o, { guncelleme: simdi() }); eklenen.push(var_); continue; }
+        const yeni = { id: crypto.randomUUID(), olusturma: simdi(), guncelleme: simdi(), ...(VARSAYILAN[tablo]?.() || {}), ...o };
+        const h = denetle(tablo, yeni);
+        if (h) return hata(h, '23514');
+        satirlar.unshift(yeni); eklenen.push(yeni);
+      }
+      return donder ? sonuc(eklenen) : { data: null, error: null };
+    }
+    if (islem.tur === 'update') {
+      const hedefler = satirlar.filter((r) => filtreler.every((f) => f(r)));
+      for (const r of hedefler) {
+        if (tablo === 'takvim' && r.icerik_id && TAKVIM_KILITLI.some((k) => k in islem.x && islem.x[k] !== r[k])) {
+          return hata('icerigi yazilmis madde degistirilemez');
+        }
+      }
+      for (const r of hedefler) Object.assign(r, islem.x, { guncelleme: simdi() });
+      return donder ? sonuc(hedefler) : { data: null, error: null };
+    }
+    return hata('desteklenmeyen işlem');
+  }
+  return b;
+}
+
+// 004'teki icerik_karar ile aynı kurallar
+function icerikKarar(veri, a) {
+  const r = (veri.icerik || []).find((x) => x.id === a.p_id && x.durum === 'onay_bekliyor');
+  const notu = (a.p_not || '').trim() || null;
+  if (!['onaylandi', 'duzelt', 'reddedildi'].includes(a.p_karar)) return hata('gecersiz karar: ' + a.p_karar);
+  if (a.p_karar === 'duzelt' && !notu) return hata('duzelt icin not gerekli');
+  if (!r) return hata('icerik bulunamadi ya da onay beklemiyor');
+  if (a.p_karar === 'onaylandi' && (r.secenekler || []).length) {
+    if (!a.p_secenek) return hata('secenek gerekli');
+    const s = r.secenekler.find((x) => x.kod === a.p_secenek);
+    if (!s) return hata('secenek bulunamadi: ' + a.p_secenek);
+    r.kanca = s.kanca ?? r.kanca; r.metinler = kopya(s.metinler ?? r.metinler); r.medya = kopya(s.medya ?? r.medya); r.secilen = a.p_secenek;
+  }
+  if (a.p_karar === 'onaylandi' && typeof (r.metinler || {}).linkedin === 'string') {
+    const ek = (a.p_linkedin_ek || '').trim();
+    r.metinler = { ...r.metinler, linkedin: r.metinler.linkedin.replace(/\[BERAT:[^\]]*\]/g, ek).replace(/\n{3,}/g, '\n\n').replace(/^[ \n]+|[ \n]+$/g, '') };
+  }
+  Object.assign(r, {
+    durum: a.p_karar, karar_notu: notu, guncelleme: simdi(),
+    duzelt_notu: a.p_karar === 'duzelt' ? notu : r.duzelt_notu,
+    onay_zamani: a.p_karar === 'onaylandi' ? simdi() : r.onay_zamani,
+    kural_hatasi: !!(r.kural_hatasi || a.p_kural_hatasi),
+  });
+  return { data: kopya(r), error: null };
+}
+
+function icerikPaylasildi(veri, a) {
+  const r = (veri.icerik || []).find((x) => x.id === a.p_id && ['onaylandi', 'planlandi'].includes(x.durum));
+  if (!r) return hata('paylasilacak durumda degil');
+  Object.assign(r, { durum: 'yayinlandi', yayin_zamani: simdi(), guncelleme: simdi() });
+  return { data: kopya(r), error: null };
+}
+
+export function demoIstemci(veri) {
+  window.__demo = { veri, cagrilar: [], sonRpc: null, yuklemeler: [] };
+  const RPC = { icerik_karar: icerikKarar, icerik_paylasildi: icerikPaylasildi };
+  return {
+    from: (tablo) => sorgu(veri, tablo),
+    rpc(ad, args) {
+      window.__demo.sonRpc = { ad, args: kopya(args) };
+      return Promise.resolve(RPC[ad] ? RPC[ad](veri, args) : hata(`function ${ad} not found`, 'PGRST202'));
+    },
+    storage: {
+      from: (kova) => ({
+        upload(yol, dosya) {
+          window.__demo.yuklemeler.push({ kova, yol, boyut: dosya.size, tur: dosya.type });
+          return Promise.resolve({ data: { path: yol }, error: null });
+        },
+      }),
+    },
+  };
+}
+
+export function demoVerisi() {
+  const saatOnce = (s) => new Date(Date.now() - s * 3600e3).toISOString();
+  const gecenHafta = saatOnce(7 * 24); // aynı gün, bir önceki ISO hafta
+  const bugun = new Date();
+  const gun = (n) => { const d = new Date(bugun); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const icerik = [
+    {
+      id: 'demo-1', tarih: gun(1), ayak: 'pratik', format: 'reels', proje_kodu: null, ai_etiketi: false, durum: 'onay_bekliyor',
+      baslik: 'WhatsApp butonu nereye konmalı?',
+      kanca: 'Sitenize WhatsApp butonu koydunuz ama kimse yazmıyor mu?',
+      medya: [{ tur: 'video', oran: '9:16', url: 'demo/whatsapp-butonu.mp4' }],
+      editor_notu: 'GEÇTİ. Rakam yok, ton uygun, Threads 196 karakter.',
+      onay_bekliyor_zamani: saatOnce(17), guncelleme: saatOnce(17),
+      metinler: {
+        instagram: 'Sakarya web sitesi WhatsApp butonu nereye konmalı? Üç yer, üç sonuç.\n\n1. Sağ alt köşe, kaydırınca sabit\n2. Hizmet kartlarının hemen altı\n3. İletişim sayfasında hazır mesajla\n\nSitenizde hangisi var? Yorumlara WHATSAPP yazın, sitenize bakıp söyleyelim.',
+        linkedin: 'Bir işletme sitesinde WhatsApp butonu çoğu zaman yanlış yerde duruyor.\n\nEn çok mesaj getiren üç yer: kaydırınca sabit kalan sağ alt köşe, hizmet kartlarının hemen altı ve hazır mesajlı iletişim sayfası.\n\n[BERAT: kendi deneyiminden bir cümle ekle]',
+        threads: 'WhatsApp butonunu sitenin en altına koymak, dükkânın kapısını arka sokağa açmak gibi. Sağ alt köşe, kaydırınca sabit. Sizin sitenizde nerede?',
+        x: 'Small business sites keep hiding the WhatsApp button in the footer. Pin it bottom-right, add a prefilled message, done. Where is yours?',
+      },
+    },
+    {
+      id: 'demo-2', tarih: gun(2), ayak: 'pratik', format: 'carousel', proje_kodu: null, ai_etiketi: false, durum: 'onay_bekliyor',
+      baslik: 'Excel\'le stok tutmanın gizli maliyetleri',
+      kanca: 'Stok Excel\'de, sayım her ay tutmuyor mu?',
+      medya: [1, 2, 3, 4, 5, 6].map((n) => ({ tur: 'gorsel', oran: '4:5', sira: n, url: `demo/slayt-0${n}.jpg` })),
+      duzelt_notu: 'Kapakta "gizli" kelimesi kalsın, son slayt daha net olsun.',
+      editor_notu: 'GEÇTİ. Slayt başına en fazla 12 kelime.',
+      onay_bekliyor_zamani: saatOnce(44), guncelleme: saatOnce(44),
+      metinler: {
+        instagram: 'Sakarya sanayi stok takibi Excel\'de mi? Dört gizli maliyet, kaydırın.\n\nStok takibinizi birlikte sadeleştirelim: DM\'den STOK yazın.',
+        threads: 'Excel\'de stok tutan her işletmenin bir "bu ay neden tutmadı" dosyası var. Sizinki kaç sekme?',
+      },
+    },
+    {
+      id: 'demo-5', tarih: gun(3), ayak: 'pratik', format: 'carousel', proje_kodu: null, ai_etiketi: false, durum: 'onay_bekliyor',
+      baslik: 'Siteniz Google\'da çıkmıyor mu? 5 kontrol',
+      kanca: 'Siteniz Google\'da çıkmıyor mu?',
+      medya: [1, 2, 3].map((n) => ({ tur: 'gorsel', oran: '4:5', sira: n, url: `demo/slayt-0${n}.jpg` })),
+      editor_notu: 'GEÇTİ. İki seçenek de rakamsız.',
+      onay_bekliyor_zamani: saatOnce(5), guncelleme: saatOnce(5),
+      metinler: { instagram: 'Siteniz Google\'da neden çıkmıyor? Önce bu 5 şeye bakın.', threads: 'Sitenizin sekmesinde ne yazıyor?' },
+      secenekler: [
+        { kod: 'A', kanca: 'Siteniz Google\'da çıkmıyor mu?', medya: [1, 2, 3].map((n) => ({ tur: 'gorsel', oran: '4:5', sira: n, url: `demo/slayt-0${n}.jpg` })),
+          metinler: { instagram: 'Siteniz Google\'da neden çıkmıyor? Önce bu 5 şeye bakın.', threads: 'Sitenizin sekmesinde ne yazıyor?', linkedin: 'Google\'da çıkmamanın beş sıradan sebebi var.\n\n[BERAT: kendi deneyiminden bir cümle ekle]' } },
+        { kod: 'B', kanca: 'Google sizi bulamıyorsa sebep tasarım değil', medya: [4, 5, 6].map((n, i) => ({ tur: 'gorsel', oran: '4:5', sira: i + 1, url: `demo/slayt-0${n}.jpg` })),
+          metinler: { instagram: 'Google sizi bulamıyorsa önce bu 5 ayara bakın.', threads: 'Google İşletme profiliniz var mı?', linkedin: 'Bir sitenin görünmez olması için kötü olması gerekmiyor.\n\n[BERAT: kendi deneyiminden bir cümle ekle]' } },
+      ],
+    },
+    {
+      id: 'demo-6', tarih: gun(0), ayak: 'pratik', format: 'reels', proje_kodu: null, durum: 'onaylandi',
+      baslik: 'Randevular WhatsApp\'ta karışıyor mu?', kanca: 'Randevular WhatsApp\'ta karışıyor mu?',
+      medya: [{ tur: 'video', oran: '9:16', url: 'demo/whatsapp-butonu.mp4' }],
+      metinler: { instagram: 'Randevu takibi WhatsApp\'ta karışıyorsa bu 4 düzeni deneyin.', threads: 'Sizde randevular nerede tutuluyor?', x: 'One shared calendar fixes more than any new tool.' },
+      onay_zamani: saatOnce(0.01), guncelleme: saatOnce(0.01),
+    },
+    { id: 'demo-3', tarih: gun(0), ayak: 'vitrin', format: 'reels', proje_kodu: 'studyopanel', durum: 'planlandi', onay_zamani: gecenHafta, baslik: 'StüdyoPanel: randevu, paket ve ekip tek ekranda', planlanan_zaman: new Date(Date.now() + 5 * 3600e3).toISOString(), guncelleme: saatOnce(3) },
+    { id: 'demo-4', tarih: gun(-1), ayak: 'teklif', format: 'metin', durum: 'reddedildi', baslik: 'Site Röntgeni duyurusu', karar_notu: 'Araç hazır olmadan duyurmayalım.', kural_hatasi: true, guncelleme: gecenHafta },
+  ];
+  const pzt = new Date(bugun.getFullYear(), bugun.getMonth(), bugun.getDate() - ((bugun.getDay() + 6) % 7));
+  const hg = (n) => { const d = new Date(pzt); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const takvim = [
+    { id: 'tk-1', tarih: hg(0), ayak: 'pratik', format: 'reels', baslik: 'WhatsApp butonu nereye konmalı?', kanca: 'WhatsApp butonu nereye konmalı?', durum: 'onaylandi', kaynak: 'stratejist', icerik_id: 'demo-1', olusturma: saatOnce(90) },
+    { id: 'tk-2', tarih: hg(1), ayak: 'pratik', format: 'carousel', baslik: 'Web sitesi yaptırmadan önce 5 soru', kanca: 'Teklif almadan önce sorun', durum: 'oneri', kaynak: 'stratejist', icerik_id: null, olusturma: saatOnce(90) },
+    { id: 'tk-3', tarih: hg(2), ayak: 'surec', format: 'reels', baslik: 'Bir web sitesi nasıl kurulur?', kanca: 'Bizde 5 adım', durum: 'oneri', kaynak: 'stratejist', icerik_id: null, olusturma: saatOnce(90) },
+    { id: 'tk-4', tarih: hg(3), ayak: 'pratik', format: 'carousel', baslik: "Excel'le stok tutmanın gizli maliyetleri", kanca: null, durum: 'oneri', kaynak: 'stratejist', icerik_id: null, olusturma: saatOnce(90) },
+    { id: 'tk-5', tarih: hg(4), ayak: 'vitrin', format: 'reels', baslik: 'Sare Tunca teslimi', kanca: null, durum: 'oneri', kaynak: 'istek', icerik_id: null, olusturma: saatOnce(20) },
+  ];
+  const istek = [
+    { id: 'is-1', metin: 'Sare Tunca teslimini paylaşalım', istenen_tarih: hg(4), durum: 'takvimde', yanit: 'Cuma takvimine eklendi.', ek_yolu: null, olusturma: saatOnce(20) },
+    { id: 'is-2', metin: 'Yeni yıl için kısa bir teşekkür paylaşımı', istenen_tarih: null, durum: 'yapildi', yanit: 'Pazartesi içeriği olarak yazıldı.', ek_yolu: null, olusturma: saatOnce(60) },
+  ];
+  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
+}
