@@ -10,7 +10,8 @@ const hata = (message, code = 'P0001') => ({ data: null, error: { message, code 
 const VARSAYILAN = {
   icerik: () => ({ marka_kod: 'bkt', secenekler: [], secilen: null, kural_hatasi: false, yayin_zamani: null, metinler: {}, medya: [] }),
   takvim: () => ({ marka_kod: 'bkt', durum: 'oneri', kaynak: 'stratejist', icerik_id: null, istek_id: null, notlar: null, kanca: null }),
-  istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null }),
+  istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null, malzeme_id: null }),
+  malzeme: () => ({ marka_kod: 'bkt', kullanim: 0, notu: null, proje_kodu: null }),
   kanit_not: () => ({ dakika: null, notu: null }),
 };
 const TAKVIM_KILITLI = ['tarih', 'baslik', 'kanca', 'format', 'ayak', 'durum'];
@@ -39,6 +40,7 @@ function sorgu(veri, tablo) {
     insert(x) { islem = { tur: 'insert', x }; return b; },
     update(x) { islem = { tur: 'update', x }; return b; },
     upsert(x, o = {}) { islem = { tur: 'upsert', x, anahtar: o.onConflict || 'id' }; return b; },
+    delete() { islem = { tur: 'delete' }; return b; },
     then(coz, red) { return Promise.resolve().then(calistir).then(coz, red); },
   };
   function sonuc(liste) {
@@ -79,6 +81,11 @@ function sorgu(veri, tablo) {
       for (const r of hedefler) Object.assign(r, islem.x, { guncelleme: simdi() });
       return donder ? sonuc(hedefler) : { data: null, error: null };
     }
+    if (islem.tur === 'delete') {
+      const silinecek = satirlar.filter((r) => filtreler.every((f) => f(r)));
+      veri[tablo] = satirlar.filter((r) => !silinecek.includes(r));
+      return donder ? sonuc(silinecek) : { data: null, error: null };
+    }
     return hata('desteklenmeyen işlem');
   }
   return b;
@@ -118,7 +125,7 @@ function icerikPaylasildi(veri, a) {
 }
 
 export function demoIstemci(veri) {
-  window.__demo = { veri, cagrilar: [], sonRpc: null, yuklemeler: [] };
+  window.__demo = { veri, cagrilar: [], sonRpc: null, yuklemeler: [], silinenler: [] };
   const RPC = { icerik_karar: icerikKarar, icerik_paylasildi: icerikPaylasildi };
   return {
     from: (tablo) => sorgu(veri, tablo),
@@ -131,6 +138,14 @@ export function demoIstemci(veri) {
         upload(yol, dosya) {
           window.__demo.yuklemeler.push({ kova, yol, boyut: dosya.size, tur: dosya.type });
           return Promise.resolve({ data: { path: yol }, error: null });
+        },
+        remove(yollar) {
+          window.__demo.silinenler.push(...yollar);
+          return Promise.resolve({ data: yollar.map((name) => ({ name })), error: null });
+        },
+        // Örnek veride dosyalar panel/demo/ altında; gerçekte süreli imzalı adres döner
+        createSignedUrl(yol) {
+          return Promise.resolve({ data: { signedUrl: yol.startsWith('demo/') ? yol : null }, error: null });
         },
       }),
     },
@@ -208,5 +223,10 @@ export function demoVerisi() {
     { id: 'is-1', metin: 'Sare Tunca teslimini paylaşalım', istenen_tarih: hg(4), durum: 'takvimde', yanit: 'Cuma takvimine eklendi.', ek_yolu: null, olusturma: saatOnce(20) },
     { id: 'is-2', metin: 'Yeni yıl için kısa bir teşekkür paylaşımı', istenen_tarih: null, durum: 'yapildi', yanit: 'Pazartesi içeriği olarak yazıldı.', ek_yolu: null, olusturma: saatOnce(60) },
   ];
-  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
+  const malzeme = [
+    { id: 'ml-1', tur: 'ekran', dosya_yolu: 'demo/slayt-01.jpg', ad: 'studyopanel-randevu.png', mime: 'image/jpeg', boyut: 78453, notu: 'StüdyoPanel randevu ekranı, yeni tasarım', proje_kodu: 'studyopanel', izin_onay: true, kullanim: 0, olusturma: saatOnce(2) },
+    { id: 'ml-2', tur: 'kayit', dosya_yolu: 'demo/whatsapp-butonu.mp4', ad: 'site-kaydi.mp4', mime: 'video/mp4', boyut: 630954, notu: 'bktyazilim.com telefonda gezinme', proje_kodu: 'bkt', izin_onay: true, kullanim: 1, olusturma: saatOnce(30) },
+    { id: 'ml-3', tur: 'tema', dosya_yolu: 't1/kurumsal-tema.json', ad: 'kurumsal-tema.json', mime: 'application/json', boyut: 4200, notu: 'Mockup Stüdyosu: koyu zemin, telefon + laptop', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(50) },
+  ];
+  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
 }

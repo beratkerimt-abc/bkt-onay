@@ -222,6 +222,12 @@ mark.yer-tutucu { background: rgba(242, 181, 68, .16); color: var(--sari); borde
 .dakika-satir label { flex: 1; margin: 0; }
 .dakika-satir input { width: 100%; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 10px; padding: 10px 12px; font-size: 16px; margin-top: 4px; }
 
+/* Malzeme */
+.malzeme-form select, .malzeme-form input[type=text], .malzeme-form input[type=file] { width: 100%; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 10px; padding: 10px 12px; font-size: 16px; margin-bottom: 12px; color: var(--metin); }
+.malzeme-hata { color: var(--kirmizi); font-size: 14px; min-height: 21px; margin: 8px 0 10px; }
+.malzeme-onizleme { display: flex; align-items: center; justify-content: center; height: 180px; margin: -16px -16px 12px; border-radius: 20px 20px 0 0; background: var(--zemin); color: var(--metin-3); overflow: hidden; font-size: 14px; }
+.malzeme-onizleme img, .malzeme-onizleme video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+
 /* Elle paylaşım */
 .paylasim { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; }
 .dugme.kucuk { min-height: 40px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
@@ -284,6 +290,7 @@ mark.yer-tutucu { background: rgba(242, 181, 68, .16); color: var(--sari); borde
       <button type="button" class="sekme" role="tab" id="sekme-gecmis" data-sekme="gecmis">Kararlar</button>
       <button type="button" class="sekme" role="tab" id="sekme-takvim" data-sekme="takvim">Takvim</button>
       <button type="button" class="sekme" role="tab" id="sekme-istek" data-sekme="istek">İstek</button>
+      <button type="button" class="sekme" role="tab" id="sekme-malzeme" data-sekme="malzeme">Malzeme</button>
       <button type="button" class="sekme" role="tab" id="sekme-kanit" data-sekme="kanit">Kanıt</button>
     </div>
     <div id="kartlar"></div>
