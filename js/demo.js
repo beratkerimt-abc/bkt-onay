@@ -13,6 +13,7 @@ const VARSAYILAN = {
   istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null, malzeme_id: null }),
   malzeme: () => ({ marka_kod: 'bkt', kullanim: 0, notu: null, proje_kodu: null }),
   kanit_not: () => ({ dakika: null, notu: null }),
+  marka: () => ({ logo_malzeme_id: null }),
 };
 const TAKVIM_KILITLI = ['tarih', 'baslik', 'kanca', 'format', 'ayak', 'durum'];
 
@@ -226,7 +227,8 @@ export function demoVerisi() {
   const malzeme = [
     { id: 'ml-1', tur: 'ekran', dosya_yolu: 'demo/slayt-01.jpg', ad: 'studyopanel-randevu.png', mime: 'image/jpeg', boyut: 78453, notu: 'StüdyoPanel randevu ekranı, yeni tasarım', proje_kodu: 'studyopanel', izin_onay: true, kullanim: 0, olusturma: saatOnce(2) },
     { id: 'ml-2', tur: 'kayit', dosya_yolu: 'demo/whatsapp-butonu.mp4', ad: 'site-kaydi.mp4', mime: 'video/mp4', boyut: 630954, notu: 'bktyazilim.com telefonda gezinme', proje_kodu: 'bkt', izin_onay: true, kullanim: 1, olusturma: saatOnce(30) },
+    { id: 'ml-4', tur: 'logo', dosya_yolu: 'demo/logo.png', ad: 'kurum-logosu.png', mime: 'image/png', boyut: 2100, notu: 'Örnek müşteri logosu (koyu)', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(60) },
     { id: 'ml-3', tur: 'tema', dosya_yolu: 't1/kurumsal-tema.json', ad: 'kurumsal-tema.json', mime: 'application/json', boyut: 4200, notu: 'Mockup Stüdyosu: koyu zemin, telefon + laptop', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(50) },
   ];
-  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
+  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, marka: [], kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
 }

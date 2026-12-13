@@ -228,6 +228,30 @@ mark.yer-tutucu { background: rgba(242, 181, 68, .16); color: var(--sari); borde
 .malzeme-onizleme { display: flex; align-items: center; justify-content: center; height: 180px; margin: -16px -16px 12px; border-radius: 20px 20px 0 0; background: var(--zemin); color: var(--metin-3); overflow: hidden; font-size: 14px; }
 .malzeme-onizleme img, .malzeme-onizleme video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 
+/* Marka */
+.marka-form select, .marka-renk-giris input[type=text] { width: 100%; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 10px; padding: 10px 12px; font-size: 16px; color: var(--metin); }
+.marka-form select { margin-bottom: 12px; }
+.marka-renk { margin-bottom: 10px; }
+.marka-renk-giris { display: flex; gap: 8px; align-items: center; }
+.marka-renk-giris input[type=color] { flex: none; width: 48px; height: 44px; padding: 2px; border: 1px solid var(--cizgi); border-radius: 10px; background: var(--zemin); }
+.marka-tonlar { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0 8px; font-size: 13px; color: var(--metin-3); }
+.marka-ton { display: inline-flex; align-items: center; gap: 6px; }
+.marka-ton i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--cizgi); }
+.marka-durum p { margin: 8px 0 0; font-size: 14px; }
+.marka-durum .engel { color: var(--kirmizi); }
+.marka-durum .uyari { color: var(--sari); }
+.marka-dugmeler { display: grid; gap: 8px; margin-top: 14px; }
+.marka-onizleme { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 16px; }
+.onizleme-kart { --m-olcek: 1; position: relative; overflow: hidden; flex: 1 1 0; min-width: 0; border-radius: 14px; border: 1px solid var(--cizgi); background: var(--m-zemin, #0b0b0e); color: var(--m-yazi, #fff); padding: 10% 8%; }
+.onizleme-dikey { aspect-ratio: 9 / 16; }
+.onizleme-kapak { aspect-ratio: 4 / 5; }
+.onizleme-seri { display: block; font-size: calc(9px * var(--m-olcek)); letter-spacing: .08em; color: var(--m-yazi-2); border-left: 2px solid var(--m-vurgu); padding-left: 6px; margin-bottom: 10px; }
+.onizleme-baslik { margin: 0 0 8px; font-size: calc(17px * var(--m-olcek)); line-height: 1.12; font-weight: 700; overflow-wrap: anywhere; }
+.onizleme-vurgu { color: var(--m-vurgu-yazi); }
+.onizleme-alt { margin: 0 0 12px; font-size: calc(11px * var(--m-olcek)); line-height: 1.3; color: var(--m-yazi-2); overflow-wrap: anywhere; }
+.onizleme-hap { display: inline-block; max-width: 100%; background: var(--m-vurgu); color: var(--m-vurgu-ustu); border-radius: 999px; padding: 4px 9px; font-size: calc(10px * var(--m-olcek)); font-weight: 600; }
+.onizleme-logo { position: absolute; left: 8%; bottom: 6%; height: 9%; max-width: 50%; object-fit: contain; object-position: left center; }
+
 /* Elle paylaşım */
 .paylasim { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; }
 .dugme.kucuk { min-height: 40px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
@@ -291,6 +315,7 @@ mark.yer-tutucu { background: rgba(242, 181, 68, .16); color: var(--sari); borde
       <button type="button" class="sekme" role="tab" id="sekme-takvim" data-sekme="takvim">Takvim</button>
       <button type="button" class="sekme" role="tab" id="sekme-istek" data-sekme="istek">İstek</button>
       <button type="button" class="sekme" role="tab" id="sekme-malzeme" data-sekme="malzeme">Malzeme</button>
+      <button type="button" class="sekme" role="tab" id="sekme-marka" data-sekme="marka">Marka</button>
       <button type="button" class="sekme" role="tab" id="sekme-kanit" data-sekme="kanit">Kanıt</button>
     </div>
     <div id="kartlar"></div>

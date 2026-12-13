@@ -1,0 +1,59 @@
+[
+  {
+    "id": "inter-tight",
+    "ad": "Inter Tight",
+    "aile": "Marka Inter Tight",
+    "dosya": "InterTight-VF.ttf",
+    "olcek": 1
+  },
+  {
+    "id": "montserrat",
+    "ad": "Montserrat",
+    "aile": "Marka Montserrat",
+    "dosya": "Montserrat-VF.ttf",
+    "olcek": 0.86
+  },
+  {
+    "id": "manrope",
+    "ad": "Manrope",
+    "aile": "Marka Manrope",
+    "dosya": "Manrope-VF.ttf",
+    "olcek": 0.94
+  },
+  {
+    "id": "plus-jakarta-sans",
+    "ad": "Plus Jakarta Sans",
+    "aile": "Marka Plus Jakarta Sans",
+    "dosya": "PlusJakartaSans-VF.ttf",
+    "olcek": 0.93,
+    "duzeltme": -0.02
+  },
+  {
+    "id": "dm-sans",
+    "ad": "DM Sans",
+    "aile": "Marka DM Sans",
+    "dosya": "DMSans-VF.ttf",
+    "olcek": 0.92
+  },
+  {
+    "id": "nunito",
+    "ad": "Nunito",
+    "aile": "Marka Nunito",
+    "dosya": "Nunito-VF.ttf",
+    "olcek": 0.98
+  },
+  {
+    "id": "sora",
+    "ad": "Sora",
+    "aile": "Marka Sora",
+    "dosya": "Sora-VF.ttf",
+    "olcek": 0.87
+  },
+  {
+    "id": "playfair-display",
+    "ad": "Playfair Display",
+    "aile": "Marka Playfair Display",
+    "dosya": "PlayfairDisplay-VF.ttf",
+    "olcek": 0.95
+  }
+]

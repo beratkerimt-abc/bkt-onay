@@ -5,6 +5,7 @@ import { takvimSekmesi } from './takvim.js';
 import { istekSekmesi } from './istek.js';
 import { kanitSekmesi } from './kanit.js';
 import { malzemeSekmesi } from './malzeme.js';
+import { markaSekmesi } from './marka.js';
 import { demoIstemci, demoVerisi } from './demo.js';
 
 function girisHatasi(e) {
@@ -35,6 +36,7 @@ function sekmeCiz() {
   if (durum.sekme === 'istek') istekSekmesi($('#kartlar'), baglanti.db);
   if (durum.sekme === 'kanit') kanitSekmesi($('#kartlar'), baglanti.db);
   if (durum.sekme === 'malzeme') malzemeSekmesi($('#kartlar'), baglanti.db);
+  if (durum.sekme === 'marka') markaSekmesi($('#kartlar'), baglanti.db);
 }
 for (const b of document.querySelectorAll('.sekme')) {
   b.addEventListener('click', () => {
