@@ -27,7 +27,6 @@ export async function malzemeSekmesi(kok, db) {
   const tur = el('select', { id: 'malzeme-tur', 'aria-label': 'Tür' }, ...TURLER.map(([k, ad]) => el('option', { value: k }, ad)));
   const notu = el('input', { type: 'text', id: 'malzeme-not', maxlength: '300', placeholder: 'Ör. StüdyoPanel randevu ekranı, yeni tasarım' });
   const proje = el('select', { id: 'malzeme-proje', 'aria-label': 'Proje' }, ...PROJELER.map((p) => el('option', { value: p }, p)));
-  const izin = el('input', { type: 'checkbox', id: 'malzeme-izin' });
   const hataSatiri = el('p', { sinif: 'malzeme-hata', role: 'alert' });
   const yukle = el('button', { type: 'button', sinif: 'dugme ana tam', disabled: true }, 'Yükle');
 
@@ -41,10 +40,9 @@ export async function malzemeSekmesi(kok, db) {
       return true;
     });
     hataSatiri.textContent = hatalar.join(' ');
-    yukle.disabled = !gecerli.length || hatalar.length > 0 || !izin.checked;
+    yukle.disabled = !gecerli.length || hatalar.length > 0;
   }
   dosya.addEventListener('change', () => { if (dosya.files && dosya.files[0]) tur.value = turTahmini(dosya.files[0]); denetle(); });
-  izin.addEventListener('change', denetle);
 
   yukle.addEventListener('click', async () => {
     yukle.disabled = true;
@@ -56,7 +54,7 @@ export async function malzemeSekmesi(kok, db) {
       if (y.error) { toast(`${f.name} yüklenemedi: ${y.error.message}`, true); continue; }
       const { error } = await db.from('malzeme').insert({
         tur: tur.value, dosya_yolu: yol, ad: f.name, mime, boyut: f.size,
-        notu: notu.value.trim() || null, proje_kodu: proje.value || null, izin_onay: true,
+        notu: notu.value.trim() || null, proje_kodu: proje.value || null, izin_onay: true, // Berat izinsiz dosya yüklemez; izin sorulmaz
       });
       if (error) { toast(`${f.name} kaydedilemedi: ${error.message}`, true); continue; }
       tamam += 1;
@@ -74,7 +72,6 @@ export async function malzemeSekmesi(kok, db) {
     el('label', { for: 'malzeme-tur' }, 'Tür'), tur,
     el('label', { for: 'malzeme-not' }, 'Not (isteğe bağlı)'), notu,
     el('label', { for: 'malzeme-proje' }, 'Proje'), proje,
-    el('label', { sinif: 'kutu-satir', for: 'malzeme-izin' }, izin, 'Kişisel veri yok, göstermeye iznim var'),
     hataSatiri, yukle);
   const liste = el('div', { sinif: 'malzeme-liste' }, el('p', { sinif: 'yukleniyor' }, 'Malzemeler yükleniyor…'));
   kok.replaceChildren(form, liste);

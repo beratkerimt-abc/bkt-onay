@@ -52,8 +52,6 @@ export function istekFormu(db, { markalar = ['bkt'], sonra = () => {} } = {}) {
   const dosya = el('input', { type: 'file', id: 'istek-dosya', multiple: true, accept: MIME.join(',') });
   const malzemeListesi = el('div', { id: 'istek-malzeme-liste', sinif: 'istek-malzeme-liste', hidden: true });
   const malzemeDugme = el('button', { type: 'button', sinif: 'dugme ikincil kucuk' }, "Malzeme'den seç");
-  const izin = el('input', { type: 'checkbox', id: 'istek-izin' });
-  const izinSatiri = el('label', { sinif: 'kutu-satir', for: 'istek-izin', hidden: true }, izin, 'Kişisel veri yok, göstermeye iznim var');
   const hataSatiri = el('p', { sinif: 'istek-hata', role: 'alert' });
   const gonderDugme = el('button', { type: 'button', sinif: 'dugme ana tam', disabled: true }, 'Gönder');
   const haftalik = el('button', { type: 'button', sinif: 'dugme ikincil kucuk', disabled: true }, 'Acele değil, haftalık plana ekle');
@@ -64,12 +62,10 @@ export function istekFormu(db, { markalar = ['bkt'], sonra = () => {} } = {}) {
   function denetle() {
     const n = uzunluk();
     sayac.textContent = `${n} / ${MAX}`;
-    izinSatiri.hidden = gecerliDosyalar.length === 0; // izin yalnız yeni dosya yüklenirken sorulur
-    const kapali = n < MIN || n > MAX || dosyaHatali || (gecerliDosyalar.length > 0 && !izin.checked);
+    const kapali = n < MIN || n > MAX || dosyaHatali;
     gonderDugme.disabled = kapali; haftalik.disabled = kapali;
   }
   metin.addEventListener('input', denetle);
-  izin.addEventListener('change', denetle);
   dosya.addEventListener('change', () => {
     const hatalar = [];
     gecerliDosyalar = [...(dosya.files || [])].filter((f) => {
@@ -106,7 +102,7 @@ export function istekFormu(db, { markalar = ['bkt'], sonra = () => {} } = {}) {
         const y = await db.storage.from('malzeme').upload(yol, f, { contentType: f.type });
         if (y.error) throw new Error(`${f.name} yüklenemedi: ${y.error.message}`);
         const { data, error } = await db.from('malzeme').insert({
-          tur: turTahmini(f), dosya_yolu: yol, ad: f.name, mime: f.type, boyut: f.size, notu: null, proje_kodu: null, izin_onay: true,
+          tur: turTahmini(f), dosya_yolu: yol, ad: f.name, mime: f.type, boyut: f.size, notu: null, proje_kodu: null, izin_onay: true, // Berat izinsiz dosya yüklemez; izin sorulmaz
         }).select('id').single();
         if (error) throw new Error(`${f.name} kaydedilemedi: ${error.message}`);
         idler.push(data.id);
@@ -125,7 +121,7 @@ export function istekFormu(db, { markalar = ['bkt'], sonra = () => {} } = {}) {
     }
   }
   function sifirla() {
-    metin.value = ''; dosya.value = ''; izin.checked = false;
+    metin.value = ''; dosya.value = '';
     gecerliDosyalar = []; dosyaHatali = false; hataSatiri.textContent = '';
     for (const c of malzemeListesi.querySelectorAll('input[data-id]:checked')) c.checked = false;
     denetle();
@@ -138,7 +134,6 @@ export function istekFormu(db, { markalar = ['bkt'], sonra = () => {} } = {}) {
     el('div', { sinif: 'metin-alt' }, el('span'), sayac),
     cokMarka && el('label', { sinif: 'marka-satir', for: 'istek-marka' }, 'Marka', marka),
     el('div', { sinif: 'istek-malzeme' }, el('label', { for: 'istek-dosya', sinif: 'kucuk-metin' }, 'Dosya ekle (görsel ya da video, en fazla 50 MB)'), dosya, malzemeDugme, malzemeListesi),
-    izinSatiri,
     hataSatiri,
     gonderDugme,
     el('div', { sinif: 'istek-ikincil' }, haftalik));
