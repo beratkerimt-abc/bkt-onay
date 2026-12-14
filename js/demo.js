@@ -10,7 +10,8 @@ const hata = (message, code = 'P0001') => ({ data: null, error: { message, code 
 const VARSAYILAN = {
   icerik: () => ({ marka_kod: 'bkt', secenekler: [], secilen: null, kural_hatasi: false, yayin_zamani: null, metinler: {}, medya: [] }),
   takvim: () => ({ marka_kod: 'bkt', durum: 'oneri', kaynak: 'stratejist', icerik_id: null, istek_id: null, notlar: null, kanca: null }),
-  istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null, malzeme_id: null }),
+  istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null, malzeme_id: null,
+    bicim: 'sistem', hemen: false, malzeme_idler: [], uretim_durum: null, uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: null, icerik_id: null }),
   malzeme: () => ({ marka_kod: 'bkt', kullanim: 0, notu: null, proje_kodu: null }),
   kanit_not: () => ({ dakika: null, notu: null }),
   marka: () => ({ logo_malzeme_id: null }),
@@ -20,7 +21,8 @@ const TAKVIM_KILITLI = ['tarih', 'baslik', 'kanca', 'format', 'ayak', 'durum'];
 function denetle(tablo, satir) {
   if (tablo === 'istek') {
     const n = [...String(satir.metin || '').trim()].length;
-    if (n < 3 || n > 2000) return 'new row for relation "istek" violates check constraint "istek_metin_check"';
+    if (n < 3 || n > 4000) return 'new row for relation "istek" violates check constraint "istek_metin_check"';
+    if (!['sistem', 'reels', 'carousel'].includes(satir.bicim)) return 'new row for relation "istek" violates check constraint "istek_bicim_check"';
   }
   if (tablo === 'kanit_not' && !/^\d{4}-W\d{2}$/.test(satir.hafta || '')) return 'new row for relation "kanit_not" violates check constraint "kanit_not_hafta_check"';
   return null;
@@ -68,6 +70,7 @@ function sorgu(veri, tablo) {
         const yeni = { id: crypto.randomUUID(), olusturma: simdi(), guncelleme: simdi(), ...(VARSAYILAN[tablo]?.() || {}), ...o };
         const h = denetle(tablo, yeni);
         if (h) return hata(h, '23514');
+        if (tablo === 'istek') istekSirala(yeni);
         satirlar.unshift(yeni); eklenen.push(yeni);
       }
       return donder ? sonuc(eklenen) : { data: null, error: null };
@@ -118,6 +121,19 @@ function icerikKarar(veri, a) {
   return { data: kopya(r), error: null };
 }
 
+// 007 istek_hemen_sirala tetikleyicisi: üretim alanlarını panel belirleyemez
+function istekSirala(r) {
+  Object.assign(r, { uretim_durum: r.hemen ? 'sirada' : null, uretim_guncelleme: r.hemen ? simdi() : null, uretim_notu: null, uretim_deneme: 0, icerik_id: null });
+}
+
+// 007 istek_yeniden_dene ile aynı kural
+function istekYenidenDene(veri, a) {
+  const r = (veri.istek || []).find((x) => x.id === a.p_id);
+  if (!r || r.uretim_durum !== 'hata') return hata('yeniden denenemez: durum ' + ((r && r.uretim_durum) || 'yok'));
+  Object.assign(r, { uretim_durum: 'sirada', uretim_deneme: 0, uretim_notu: null, uretim_guncelleme: simdi() });
+  return { data: null, error: null };
+}
+
 function icerikPaylasildi(veri, a) {
   const r = (veri.icerik || []).find((x) => x.id === a.p_id && ['onaylandi', 'planlandi'].includes(x.durum));
   if (!r) return hata('paylasilacak durumda degil');
@@ -127,7 +143,7 @@ function icerikPaylasildi(veri, a) {
 
 export function demoIstemci(veri) {
   window.__demo = { veri, cagrilar: [], sonRpc: null, yuklemeler: [], silinenler: [] };
-  const RPC = { icerik_karar: icerikKarar, icerik_paylasildi: icerikPaylasildi };
+  const RPC = { icerik_karar: icerikKarar, icerik_paylasildi: icerikPaylasildi, istek_yeniden_dene: istekYenidenDene };
   return {
     from: (tablo) => sorgu(veri, tablo),
     rpc(ad, args) {
@@ -223,12 +239,19 @@ export function demoVerisi() {
   const istek = [
     { id: 'is-1', metin: 'Sare Tunca teslimini paylaşalım', istenen_tarih: hg(4), durum: 'takvimde', yanit: 'Cuma takvimine eklendi.', ek_yolu: null, olusturma: saatOnce(20) },
     { id: 'is-2', metin: 'Yeni yıl için kısa bir teşekkür paylaşımı', istenen_tarih: null, durum: 'yapildi', yanit: 'Pazartesi içeriği olarak yazıldı.', ek_yolu: null, olusturma: saatOnce(60) },
+    { id: 'is-3', metin: 'Logo sol altta dursun. Site kaydı telefonda oynasın, sonunda "DM\'den yazın" çıksın.', istenen_tarih: null, durum: 'yeni', yanit: null, ek_yolu: null,
+      bicim: 'reels', hemen: true, malzeme_idler: ['ml-2'], uretim_durum: 'sirada', uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: saatOnce(0.05), icerik_id: null, olusturma: saatOnce(0.05) },
+    { id: 'is-4', metin: 'WhatsApp butonunun yerini anlatan kısa video, logo sağ üstte.', istenen_tarih: null, durum: 'yeni', yanit: null, ek_yolu: null,
+      bicim: 'sistem', hemen: true, malzeme_idler: [], uretim_durum: 'hazir', uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: saatOnce(1), icerik_id: 'demo-1', olusturma: saatOnce(1.5) },
+    { id: 'is-5', metin: 'Panel ve müşteri ekranı yan yana, değişiklik aynı anda görünsün.', istenen_tarih: null, durum: 'yeni', yanit: null, ek_yolu: null,
+      bicim: 'reels', hemen: true, malzeme_idler: ['ml-1', 'ml-2'], uretim_durum: 'hata', uretim_notu: 'claude çıkış 1: kurgu-render.sh çıkış 2 — Reels süresi 10–45 sn olmalı (8 sn)', uretim_deneme: 0, uretim_guncelleme: saatOnce(3), icerik_id: null, olusturma: saatOnce(3.5) },
   ];
+  const uretici_nabiz = [{ id: 'pc', son_gorulme: new Date(Date.now() - 30e3).toISOString(), surum: 'dinleyici/1', calisan_istek: null }];
   const malzeme = [
     { id: 'ml-1', tur: 'ekran', dosya_yolu: 'demo/slayt-01.jpg', ad: 'studyopanel-randevu.png', mime: 'image/jpeg', boyut: 78453, notu: 'StüdyoPanel randevu ekranı, yeni tasarım', proje_kodu: 'studyopanel', izin_onay: true, kullanim: 0, olusturma: saatOnce(2) },
     { id: 'ml-2', tur: 'kayit', dosya_yolu: 'demo/whatsapp-butonu.mp4', ad: 'site-kaydi.mp4', mime: 'video/mp4', boyut: 630954, notu: 'bktyazilim.com telefonda gezinme', proje_kodu: 'bkt', izin_onay: true, kullanim: 1, olusturma: saatOnce(30) },
     { id: 'ml-4', tur: 'logo', dosya_yolu: 'demo/logo.png', ad: 'kurum-logosu.png', mime: 'image/png', boyut: 2100, notu: 'Örnek müşteri logosu (koyu)', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(60) },
     { id: 'ml-3', tur: 'tema', dosya_yolu: 't1/kurumsal-tema.json', ad: 'kurumsal-tema.json', mime: 'application/json', boyut: 4200, notu: 'Mockup Stüdyosu: koyu zemin, telefon + laptop', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(50) },
   ];
-  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, marka: [], kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
+  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, marka: [], uretici_nabiz, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
 }
