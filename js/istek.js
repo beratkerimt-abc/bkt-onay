@@ -1,8 +1,10 @@
 // İstek sekmesi: Berat senaryosunu yazar, dosya ekler ya da Malzeme'den seçer.
 //   "Sıraya ekle": Stratejist ve Yazar bir sonraki çalışmada ele alır (eski akış).
-//   "Şimdi üret": bilgisayardaki dinleyici (araclar/uretici) hemen kurgular; durum kartta görünür.
+//   "Şimdi üret": bilgisayardaki dinleyici (araclar/uretici) önce plan hazırlar (Berat notla düzeltir ya da "Üret" der),
+//   sonra videoyu kurgular; "Planı atla" doğrudan videoya gider. Durum ve plan kartta görünür (migration 008).
 // Yeni dosyalar önce Malzeme'ye (özel "malzeme" deposu + tablo) yüklenir, istek kimlikleriyle bağlanır.
 import { el, toast, tarihYaz, zamanYaz, durum } from './ortak.js';
+import { planGorunumu } from './plan-kart.js';
 
 const DURUM_I = {
   yeni: ['Yeni', 'vurgu'],
@@ -16,6 +18,14 @@ const URETIM = {
   hazir: ['Hazır', 'yesil'],
   hata: ['Hata', 'kirmizi'],
 };
+const PLAN_URETIM = {
+  sirada: ['Plan sırada', 'vurgu'],
+  uretiliyor: ['Plan hazırlanıyor', 'sari'],
+  hazir: ['Plan hazır', 'yesil'],
+  hata: ['Hata', 'kirmizi'],
+};
+const MARKA_AD = { bkt: 'BKT Yazılım' };
+const NOT_MIN = 3; const NOT_MAX = 1000;
 const BICIMLER = [['sistem', 'Sistem seçsin'], ['reels', 'Reels'], ['carousel', 'Carousel']];
 const BICIM_AD = Object.fromEntries(BICIMLER);
 const MIN = 3; const MAX = 4000;
@@ -41,6 +51,8 @@ export async function istekSekmesi(kok, db) {
     return el('label', { sinif: 'secim', for: `istek-bicim-${v}` }, r, ad);
   });
   const tarih = el('input', { type: 'date', id: 'istek-tarih' });
+  const marka = el('select', { id: 'istek-marka', 'aria-label': 'Marka' }, el('option', { value: 'bkt' }, MARKA_AD.bkt));
+  const planAtla = el('input', { type: 'checkbox', id: 'istek-plan-atla' });
   const dosya = el('input', { type: 'file', id: 'istek-dosya', multiple: true, accept: MIME.join(',') });
   const malzemeListesi = el('div', { id: 'istek-malzeme-liste', sinif: 'istek-malzeme-liste', hidden: true });
   const malzemeDugme = el('button', { type: 'button', sinif: 'dugme ikincil kucuk' }, "Malzeme'den seç");
@@ -103,10 +115,13 @@ export async function istekSekmesi(kok, db) {
       }
       const bicim = (kok.querySelector('input[name=istek-bicim]:checked') || {}).value || 'sistem';
       const { error } = await db.from('istek').insert({
-        metin: metin.value.trim(), istenen_tarih: tarih.value || null, bicim, hemen, malzeme_idler: idler,
+        metin: metin.value.trim(), istenen_tarih: tarih.value || null, bicim, hemen, malzeme_idler: idler, marka_kod: marka.value || 'bkt',
+        ...(hemen && planAtla.checked ? { uretim_adim: 'video' } : {}),
       });
       if (error) throw error;
-      toast(hemen ? 'Üretim sırasına alındı; bilgisayar açıksa birkaç dakikada başlar.' : 'İstek alındı. Stratejist ve Yazar bir sonraki çalışmada ele alır.');
+      toast(!hemen ? 'İstek alındı. Stratejist ve Yazar bir sonraki çalışmada ele alır.'
+        : planAtla.checked ? 'Üretim sırasına alındı; bilgisayar açıksa birkaç dakikada başlar.'
+          : 'Plan sırasına alındı; plan hazır olunca burada görünür.');
       await istekSekmesi(kok, db);
     } catch (e) {
       denetle();
@@ -120,6 +135,7 @@ export async function istekSekmesi(kok, db) {
     gosterge,
     el('h2', {}, 'Yeni istek'),
     el('p', { sinif: 'kucuk-metin' }, 'Ne paylaşılsın, nasıl kurgulansın? Yerleşimi yazabilirsin: "logo sol altta", "ekran kaydı telefonda", "iki ekran yan yana aynı anda".'),
+    el('label', { for: 'istek-marka' }, 'Marka'), marka,
     el('label', { for: 'istek-metin' }, 'Senaryo'), metin,
     el('div', { sinif: 'metin-alt' }, el('span'), sayac),
     el('fieldset', { sinif: 'istek-bicim' }, el('legend', {}, 'Biçim'), ...bicimler),
@@ -127,22 +143,33 @@ export async function istekSekmesi(kok, db) {
     el('label', { for: 'istek-dosya', sinif: 'ust-bosluk' }, 'Dosyalar (görsel ya da video, her biri en fazla 50 MB)'), dosya,
     el('div', { sinif: 'istek-malzeme' }, malzemeDugme, malzemeListesi),
     el('label', { sinif: 'kutu-satir', for: 'istek-izin' }, izin, 'Kişisel veri yok, göstermeye iznim var'),
+    el('label', { sinif: 'kutu-satir', for: 'istek-plan-atla' }, planAtla, 'Planı atla (Şimdi üret doğrudan videoyu yapar)'),
     hataSatiri,
     el('div', { sinif: 'istek-dugmeler' }, sira, simdi));
 
   const liste = el('div', { sinif: 'istek-liste' }, el('p', { sinif: 'yukleniyor' }, 'İstekler yükleniyor…'));
   kok.replaceChildren(form, liste);
 
-  const [istekler, nabiz] = await Promise.all([
+  const [istekler, nabiz, markalar] = await Promise.all([
     db.from('istek').select('*').order('olusturma', { ascending: false }).limit(30),
     db.from('uretici_nabiz').select('*').eq('id', 'pc').maybeSingle(),
+    db.from('marka').select('marka_kod').order('marka_kod'),
   ]);
   if (durum.sekme !== 'istek') return; // geç gelen yanıt başka sekmeyi ezmesin
   gostergeYaz(gosterge, nabiz);
+  // Marka listesi: marka tablosundakiler; tablo yoksa ya da okunamazsa yalnız BKT
+  const kodlar = [...new Set(['bkt', ...((!markalar.error && markalar.data) || []).map((m) => m.marka_kod).filter(Boolean)])];
+  marka.replaceChildren(...kodlar.map((k) => el('option', { value: k }, MARKA_AD[k] || k)));
   const { data, error } = istekler;
   if (error) { liste.replaceChildren(el('div', { sinif: 'bos' }, el('b', {}, 'İstekler alınamadı'), error.message)); return; }
+  // Öğrendim satırları: bu isteklerin notlarından çıkan aktif dersler (zevk_dersi okunamazsa satır yok)
+  const idler = (data || []).map((i) => i.id);
+  const dersY = idler.length ? await db.from('zevk_dersi').select('id,ders,marka_kod,istek_id').eq('aktif', true).in('istek_id', idler) : { data: [] };
+  if (durum.sekme !== 'istek') return;
+  const dersler = new Map();
+  for (const d of (!dersY.error && dersY.data) || []) dersler.set(d.istek_id, [...(dersler.get(d.istek_id) || []), d]);
   const yeniden = () => istekSekmesi(kok, db);
-  liste.replaceChildren(...(data && data.length ? data.map((i) => istekKarti(i, db, yeniden))
+  liste.replaceChildren(...(data && data.length ? data.map((i) => istekKarti(i, db, yeniden, dersler.get(i.id) || []))
     : [el('div', { sinif: 'bos' }, el('b', {}, 'Henüz istek yok'), 'Gönderdiğin istekler burada durumu ile görünür.')]));
 }
 
@@ -153,8 +180,49 @@ function gostergeYaz(g, { data, error }) {
   g.className = 'uretici-durum ' + (acik ? 'acik' : 'kapali');
 }
 
-function istekKarti(i, db, yeniden) {
-  const uretim = i.hemen && URETIM[i.uretim_durum];
+// Plan hazır: plan kartı + not + "Planı düzelt" / "Üret". Tıklanınca iki düğme de kilitlenir (çift basış tek RPC).
+function planEylemleri(i, db, yeniden) {
+  const not = el('textarea', { sinif: 'plan-not', rows: '3', maxlength: String(NOT_MAX), 'aria-label': 'Plan notu',
+    placeholder: 'Değişmesini istediğin: ör. kanca soru olmasın, kapanışta WhatsApp yazsın.' });
+  const duzelt = el('button', { type: 'button', sinif: 'dugme ikincil kucuk' }, 'Planı düzelt');
+  const uret = el('button', { type: 'button', sinif: 'dugme ana kucuk' }, 'Üret');
+  const kilit = (k) => { duzelt.disabled = k; uret.disabled = k; };
+  duzelt.addEventListener('click', async () => {
+    const n = [...not.value.trim()].length;
+    if (n < NOT_MIN || n > NOT_MAX) { toast(`Plan notu ${NOT_MIN}–${NOT_MAX} karakter olmalı.`, true); return; }
+    kilit(true);
+    const { error } = await db.rpc('istek_plani_duzelt', { p_id: i.id, p_not: not.value.trim() });
+    if (error) { kilit(false); toast('Plan düzeltilemedi: ' + error.message, true); return; }
+    toast('Plan notunla yeniden hazırlanacak.');
+    await yeniden();
+  });
+  uret.addEventListener('click', async () => {
+    kilit(true);
+    const { error } = await db.rpc('istek_uret', { p_id: i.id });
+    if (error) { kilit(false); toast('Üretilemedi: ' + error.message, true); return; }
+    toast('Video sırasına alındı; bilgisayar açıksa birkaç dakikada başlar.');
+    await yeniden();
+  });
+  return [planGorunumu(i.plan), el('div', { sinif: 'plan-eylem' }, not, duzelt, uret)];
+}
+
+function ogrendimSatiri(d, db) {
+  const sil = el('button', { type: 'button', sinif: 'dugme ikincil kucuk' }, 'Sil');
+  const satir = el('div', { sinif: 'ogrendim' },
+    el('span', {}, `Öğrendim: ${d.ders}`, d.marka_kod == null ? el('span', { sinif: 'ders-genel' }, 'genel') : null), sil);
+  sil.addEventListener('click', async () => {
+    sil.disabled = true;
+    const { error } = await db.rpc('zevk_dersi_sil', { p_id: d.id });
+    if (error) { sil.disabled = false; toast('Ders silinemedi: ' + error.message, true); return; }
+    satir.remove();
+    toast('Ders silindi; artık uygulanmaz.');
+  });
+  return satir;
+}
+
+function istekKarti(i, db, yeniden, dersler = []) {
+  const planAdimi = i.uretim_adim === 'plan';
+  const uretim = i.hemen && (planAdimi ? PLAN_URETIM : URETIM)[i.uretim_durum];
   const [ad, ton] = DURUM_I[i.durum] || [i.durum, ''];
   const sayi = (i.malzeme_idler || []).length + (i.malzeme_id ? 1 : 0);
   const eylemler = [];
@@ -178,12 +246,17 @@ function istekKarti(i, db, yeniden) {
   return el('article', { sinif: 'kart istek', 'data-id': i.id },
     el('div', { sinif: 'etiketler' },
       uretim ? el('span', { sinif: 'etiket uretim-rozet ' + uretim[1] }, uretim[0]) : el('span', { sinif: 'etiket ' + ton }, ad),
+      i.marka_kod && i.marka_kod !== 'bkt' && el('span', { sinif: 'etiket' }, MARKA_AD[i.marka_kod] || i.marka_kod),
       i.hemen && i.bicim && i.bicim !== 'sistem' && el('span', { sinif: 'etiket' }, BICIM_AD[i.bicim]),
       i.istenen_tarih && el('span', { sinif: 'etiket' }, tarihYaz(i.istenen_tarih)),
       sayi > 0 && el('span', { sinif: 'etiket' }, `${sayi} malzeme`),
       i.ek_yolu && el('span', { sinif: 'etiket' }, 'Görsel ekli')),
     el('p', { sinif: 'istek-metni' }, i.metin),
+    i.hemen && planAdimi && i.uretim_durum === 'hazir' && i.plan && planEylemleri(i, db, yeniden),
+    i.hemen && planAdimi && ['sirada', 'uretiliyor'].includes(i.uretim_durum) && i.plan_notu
+      && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Plan notun'), i.plan_notu),
     i.hemen && i.uretim_durum === 'hata' && i.uretim_notu && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Neden'), i.uretim_notu),
+    ...dersler.map((d) => ogrendimSatiri(d, db)),
     i.yanit && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Yanıt'), i.yanit),
     el('p', { sinif: 'kucuk-metin' }, 'Gönderildi: ' + zamanYaz(i.olusturma)
       + (i.hemen && i.uretim_guncelleme && i.uretim_durum !== 'sirada' ? ' · Durum: ' + zamanYaz(i.uretim_guncelleme) : '')),

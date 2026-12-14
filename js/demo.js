@@ -1,7 +1,9 @@
 // ?demo modu: örnek veri ve supabase-js'in panelde kullanılan alt kümesini taklit eden bellek içi istemci.
-// Kurallar (karar, paylaşıldı, takvim kilidi, istek metni) 004 migration'ıyla aynı; testler window.__demo'yu okur.
+// Kurallar (karar, paylaşıldı, takvim kilidi, istek metni) 004 migration'ıyla aynı; plan/ders kuralları 008'le aynı.
+// Testler window.__demo'yu okur. ?demo&markasiz → marka tablosu yokmuş gibi (PGRST205).
 
 import { isoHafta } from './kanit-hesap.js';
+import { BKT_KIT } from './marka-renk.js';
 
 const simdi = () => new Date().toISOString();
 const kopya = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -11,10 +13,12 @@ const VARSAYILAN = {
   icerik: () => ({ marka_kod: 'bkt', secenekler: [], secilen: null, kural_hatasi: false, yayin_zamani: null, metinler: {}, medya: [] }),
   takvim: () => ({ marka_kod: 'bkt', durum: 'oneri', kaynak: 'stratejist', icerik_id: null, istek_id: null, notlar: null, kanca: null }),
   istek: () => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null, malzeme_id: null,
-    bicim: 'sistem', hemen: false, malzeme_idler: [], uretim_durum: null, uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: null, icerik_id: null }),
+    bicim: 'sistem', hemen: false, malzeme_idler: [], uretim_durum: null, uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: null, icerik_id: null,
+    uretim_adim: null, plan: null, plan_notu: null, plan_tur: 0, duzelt_sayisi: 0 }),
   malzeme: () => ({ marka_kod: 'bkt', kullanim: 0, notu: null, proje_kodu: null }),
   kanit_not: () => ({ dakika: null, notu: null }),
   marka: () => ({ logo_malzeme_id: null }),
+  zevk_dersi: () => ({ marka_kod: null, istek_id: null, aktif: true }),
 };
 const TAKVIM_KILITLI = ['tarih', 'baslik', 'kanca', 'format', 'ayak', 'durum'];
 
@@ -33,6 +37,7 @@ function sorgu(veri, tablo) {
   const b = {
     select() { if (islem.tur !== 'select') donder = true; return b; },
     eq(k, v) { filtreler.push((r) => r[k] === v); return b; },
+    is(k, v) { filtreler.push((r) => (v === null ? r[k] == null : r[k] === v)); return b; },
     in(k, a) { filtreler.push((r) => a.includes(r[k])); return b; },
     gte(k, v) { filtreler.push((r) => r[k] >= v); return b; },
     lte(k, v) { filtreler.push((r) => r[k] <= v); return b; },
@@ -52,8 +57,9 @@ function sorgu(veri, tablo) {
     return { data: kopya(liste), error: null };
   }
   function calistir() {
-    const satirlar = (veri[tablo] ||= []);
     window.__demo.cagrilar.push({ tablo, tur: islem.tur, x: kopya(islem.x) });
+    if (window.__demo.tabloYok.includes(tablo)) return hata(`Could not find the table 'public.${tablo}' in the schema cache`, 'PGRST205');
+    const satirlar = (veri[tablo] ||= []);
     if (islem.tur === 'select') {
       let liste = satirlar.filter((r) => filtreler.every((f) => f(r)));
       for (const [k, artan] of [...siralar].reverse()) {
@@ -121,9 +127,34 @@ function icerikKarar(veri, a) {
   return { data: kopya(r), error: null };
 }
 
-// 007 istek_hemen_sirala tetikleyicisi: üretim alanlarını panel belirleyemez
+// 008 istek_hemen_sirala tetikleyicisi: üretim ve plan alanlarını panel belirleyemez; yalnız "planı atla" (uretim_adim='video')
 function istekSirala(r) {
-  Object.assign(r, { uretim_durum: r.hemen ? 'sirada' : null, uretim_guncelleme: r.hemen ? simdi() : null, uretim_notu: null, uretim_deneme: 0, icerik_id: null });
+  Object.assign(r, {
+    uretim_durum: r.hemen ? 'sirada' : null, uretim_adim: r.hemen ? (r.uretim_adim || 'plan') : null, uretim_guncelleme: r.hemen ? simdi() : null,
+    uretim_notu: null, uretim_deneme: 0, icerik_id: null, plan: null, plan_notu: null, plan_tur: 0, duzelt_sayisi: 0,
+  });
+}
+
+// 008 istek_plani_duzelt, istek_uret, zevk_dersi_sil ile aynı kurallar
+const durumMetni = (r) => `${(r && r.uretim_adim) || 'yok'}/${(r && r.uretim_durum) || 'yok'}`;
+function istekPlaniDuzelt(veri, a) {
+  const r = (veri.istek || []).find((x) => x.id === a.p_id);
+  if (!r || r.uretim_adim !== 'plan' || r.uretim_durum !== 'hazir') return hata('plan düzeltilemez: durum ' + durumMetni(r));
+  const n = String(a.p_not ?? '').trim();
+  if ([...n].length < 3 || [...n].length > 1000) return hata('not 3–1000 karakter olmalı');
+  Object.assign(r, { plan_notu: n, uretim_durum: 'sirada', uretim_deneme: 0, uretim_notu: null, uretim_guncelleme: simdi() });
+  return { data: null, error: null };
+}
+function istekUret(veri, a) {
+  const r = (veri.istek || []).find((x) => x.id === a.p_id);
+  if (!r || r.uretim_adim !== 'plan' || r.uretim_durum !== 'hazir' || !r.plan) return hata('üretilemez: durum ' + durumMetni(r));
+  Object.assign(r, { uretim_adim: 'video', uretim_durum: 'sirada', plan_notu: null, uretim_deneme: 0, uretim_notu: null, uretim_guncelleme: simdi() });
+  return { data: null, error: null };
+}
+function zevkDersiSil(veri, a) {
+  const r = (veri.zevk_dersi || []).find((x) => x.id === a.p_id);
+  if (r) r.aktif = false;
+  return { data: null, error: null };
 }
 
 // 007 istek_yeniden_dene ile aynı kural
@@ -142,12 +173,15 @@ function icerikPaylasildi(veri, a) {
 }
 
 export function demoIstemci(veri) {
-  window.__demo = { veri, cagrilar: [], sonRpc: null, yuklemeler: [], silinenler: [] };
-  const RPC = { icerik_karar: icerikKarar, icerik_paylasildi: icerikPaylasildi, istek_yeniden_dene: istekYenidenDene };
+  const tabloYok = new URLSearchParams(location.search).has('markasiz') ? ['marka'] : [];
+  window.__demo = { veri, cagrilar: [], sonRpc: null, rpcler: [], yuklemeler: [], silinenler: [], tabloYok };
+  const RPC = { icerik_karar: icerikKarar, icerik_paylasildi: icerikPaylasildi, istek_yeniden_dene: istekYenidenDene,
+    istek_plani_duzelt: istekPlaniDuzelt, istek_uret: istekUret, zevk_dersi_sil: zevkDersiSil };
   return {
     from: (tablo) => sorgu(veri, tablo),
     rpc(ad, args) {
       window.__demo.sonRpc = { ad, args: kopya(args) };
+      window.__demo.rpcler.push(window.__demo.sonRpc);
       return Promise.resolve(RPC[ad] ? RPC[ad](veri, args) : hata(`function ${ad} not found`, 'PGRST202'));
     },
     storage: {
@@ -236,15 +270,50 @@ export function demoVerisi() {
     { id: 'tk-4', tarih: hg(3), ayak: 'pratik', format: 'carousel', baslik: "Excel'le stok tutmanın gizli maliyetleri", kanca: null, durum: 'oneri', kaynak: 'stratejist', icerik_id: null, olusturma: saatOnce(90) },
     { id: 'tk-5', tarih: hg(4), ayak: 'vitrin', format: 'reels', baslik: 'Sare Tunca teslimi', kanca: null, durum: 'oneri', kaynak: 'istek', icerik_id: null, olusturma: saatOnce(20) },
   ];
+  const ornekPlan = {
+    bicim: 'reels', sure: 14, kanca: 'Randevu geldi, telefonunuz anında titredi mi?',
+    sahneler: [
+      { bas: 0, bit: 2, gorunen: 'Kanca yazısı; arkada panel kaydı', yazi: 'Randevu geldi mi?' },
+      { bas: 2, bit: 6, gorunen: 'Panel ve müşteri telefonu yan yana; kayıt anında yakınlaşma', yazi: '' },
+      { bas: 6, bit: 10.5, gorunen: 'Müşteri telefonunda WhatsApp mesajı, bildirim sesi', yazi: 'WhatsApp\'ına otomatik düşer' },
+      { bas: 10.5, bit: 14, gorunen: 'Kapanış: logo ve bktyazilim.com', yazi: 'bktyazilim.com' },
+    ],
+    stil: 'minimal-koyu',
+    palet: { zemin: '#0b0b0e', yuzey: '#1f1f21', yazi: '#ffffff', yazi_ikincil: '#919193', vurgu: '#675ef2', vurgu_ustu: '#ffffff' },
+    muzik: { kaynak: 'gomulu', dosya: 'sakin-elektronik-01.mp3', hava: 'sakin elektronik' },
+    yasak_catismasi: null,
+    gerekce: 'Ekran kaydı hareket anlattığı için reels; minimal koyu BKT\'nin teknoloji tonuna uyar, son iki plan editoryal açıktı.',
+  };
+  const uretimli = (x) => ({ marka_kod: 'bkt', durum: 'yeni', yanit: null, ek_yolu: null, istenen_tarih: null, hemen: true, uretim_notu: null, uretim_deneme: 0,
+    icerik_id: null, plan: null, plan_notu: null, plan_tur: 0, duzelt_sayisi: 0, ...x });
   const istek = [
-    { id: 'is-1', metin: 'Sare Tunca teslimini paylaşalım', istenen_tarih: hg(4), durum: 'takvimde', yanit: 'Cuma takvimine eklendi.', ek_yolu: null, olusturma: saatOnce(20) },
-    { id: 'is-2', metin: 'Yeni yıl için kısa bir teşekkür paylaşımı', istenen_tarih: null, durum: 'yapildi', yanit: 'Pazartesi içeriği olarak yazıldı.', ek_yolu: null, olusturma: saatOnce(60) },
-    { id: 'is-3', metin: 'Logo sol altta dursun. Site kaydı telefonda oynasın, sonunda "DM\'den yazın" çıksın.', istenen_tarih: null, durum: 'yeni', yanit: null, ek_yolu: null,
-      bicim: 'reels', hemen: true, malzeme_idler: ['ml-2'], uretim_durum: 'sirada', uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: saatOnce(0.05), icerik_id: null, olusturma: saatOnce(0.05) },
-    { id: 'is-4', metin: 'WhatsApp butonunun yerini anlatan kısa video, logo sağ üstte.', istenen_tarih: null, durum: 'yeni', yanit: null, ek_yolu: null,
-      bicim: 'sistem', hemen: true, malzeme_idler: [], uretim_durum: 'hazir', uretim_notu: null, uretim_deneme: 0, uretim_guncelleme: saatOnce(1), icerik_id: 'demo-1', olusturma: saatOnce(1.5) },
-    { id: 'is-5', metin: 'Panel ve müşteri ekranı yan yana, değişiklik aynı anda görünsün.', istenen_tarih: null, durum: 'yeni', yanit: null, ek_yolu: null,
-      bicim: 'reels', hemen: true, malzeme_idler: ['ml-1', 'ml-2'], uretim_durum: 'hata', uretim_notu: 'claude çıkış 1: kurgu-render.sh çıkış 2 — Reels süresi 10–45 sn olmalı (8 sn)', uretim_deneme: 0, uretim_guncelleme: saatOnce(3), icerik_id: null, olusturma: saatOnce(3.5) },
+    { id: 'is-1', marka_kod: 'bkt', metin: 'Sare Tunca teslimini paylaşalım', istenen_tarih: hg(4), durum: 'takvimde', yanit: 'Cuma takvimine eklendi.', ek_yolu: null, olusturma: saatOnce(20) },
+    { id: 'is-2', marka_kod: 'bkt', metin: 'Yeni yıl için kısa bir teşekkür paylaşımı', istenen_tarih: null, durum: 'yapildi', yanit: 'Pazartesi içeriği olarak yazıldı.', ek_yolu: null, olusturma: saatOnce(60) },
+    uretimli({ id: 'is-3', metin: 'Logo sol altta dursun. Site kaydı telefonda oynasın, sonunda "DM\'den yazın" çıksın.',
+      bicim: 'reels', malzeme_idler: ['ml-2'], uretim_adim: 'video', uretim_durum: 'sirada', uretim_guncelleme: saatOnce(0.05), olusturma: saatOnce(0.05) }),
+    uretimli({ id: 'is-4', metin: 'WhatsApp butonunun yerini anlatan kısa video, logo sağ üstte.',
+      bicim: 'sistem', malzeme_idler: [], uretim_adim: 'video', uretim_durum: 'hazir', uretim_guncelleme: saatOnce(1), icerik_id: 'demo-1', olusturma: saatOnce(1.5),
+      plan: { ...ornekPlan, stil: 'cesur-blok' }, duzelt_sayisi: 1 }),
+    uretimli({ id: 'is-5', metin: 'Panel ve müşteri ekranı yan yana, değişiklik aynı anda görünsün.',
+      bicim: 'reels', malzeme_idler: ['ml-1', 'ml-2'], uretim_adim: 'video', uretim_durum: 'hata', uretim_notu: 'claude çıkış 1: kurgu-render.sh çıkış 2 — Reels süresi 10–45 sn olmalı (8 sn)', uretim_guncelleme: saatOnce(3), olusturma: saatOnce(3.5) }),
+    uretimli({ id: 'is-6', metin: 'StüdyoPanel randevu ekranı telefonda; müşteri WhatsApp\'ında aynı anda görsün.',
+      bicim: 'reels', malzeme_idler: ['ml-2'], uretim_adim: 'plan', uretim_durum: 'hazir', uretim_guncelleme: saatOnce(0.2), olusturma: saatOnce(0.3),
+      plan: kopya(ornekPlan), plan_tur: 1 }),
+    uretimli({ id: 'is-7', marka_kod: 'ornek-fizyo', metin: 'Bel ağrısı için evde 3 güvenli egzersiz, sonunda WhatsApp\'tan bilgi alın.',
+      bicim: 'carousel', malzeme_idler: [], uretim_adim: 'plan', uretim_durum: 'sirada', uretim_guncelleme: saatOnce(0.02), olusturma: saatOnce(0.02) }),
+    uretimli({ id: 'is-8', metin: 'Randevular WhatsApp\'ta karışıyor mu? Takvim ekranıyla kısa video.',
+      bicim: 'reels', malzeme_idler: [], uretim_adim: 'video', uretim_durum: 'hazir', uretim_guncelleme: saatOnce(25), icerik_id: 'demo-6', olusturma: saatOnce(26),
+      plan: kopya(ornekPlan) }),
+  ];
+  const zevk_dersi = [
+    { id: 'zd-1', marka_kod: null, ders: 'Kanca soru cümlesi olmasın; problemi düz cümleyle söyle', kaynak: 'plan_notu', istek_id: 'is-6', aktif: true, olusturma: saatOnce(0.25) },
+    { id: 'zd-2', marka_kod: 'bkt', ders: 'Kapanışta site adresi büyük ve tek başına dursun', kaynak: 'duzelt', istek_id: 'is-4', aktif: true, olusturma: saatOnce(1) },
+    { id: 'zd-3', marka_kod: 'ornek-fizyo', ders: 'Egzersiz videolarında yüz görünmesin', kaynak: 'plan_notu', istek_id: null, aktif: true, olusturma: saatOnce(2) },
+    { id: 'zd-4', marka_kod: 'bkt', ders: 'Mor zemin kullanma', kaynak: 'plan_notu', istek_id: null, aktif: false, olusturma: saatOnce(3) },
+  ];
+  const marka = [
+    { marka_kod: 'bkt', ...BKT_KIT, logo_malzeme_id: null },
+    { marka_kod: 'ornek-fizyo', yazi_tipi: 'sora', renk_zemin: '#f7f4ee', renk_yazi: '#1d2a2a', renk_vurgu: '#2f7d6d', logo_malzeme_id: null },
   ];
   const uretici_nabiz = [{ id: 'pc', son_gorulme: new Date(Date.now() - 30e3).toISOString(), surum: 'dinleyici/1', calisan_istek: null }];
   const malzeme = [
@@ -253,5 +322,5 @@ export function demoVerisi() {
     { id: 'ml-4', tur: 'logo', dosya_yolu: 'demo/logo.png', ad: 'kurum-logosu.png', mime: 'image/png', boyut: 2100, notu: 'Örnek müşteri logosu (koyu)', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(60) },
     { id: 'ml-3', tur: 'tema', dosya_yolu: 't1/kurumsal-tema.json', ad: 'kurumsal-tema.json', mime: 'application/json', boyut: 4200, notu: 'Mockup Stüdyosu: koyu zemin, telefon + laptop', proje_kodu: 'bkt', izin_onay: true, kullanim: 0, olusturma: saatOnce(50) },
   ];
-  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, marka: [], uretici_nabiz, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
+  return { yetkili: [{ ad: 'Berat', rol: 'sahip' }], icerik, takvim, istek, malzeme, marka, zevk_dersi, uretici_nabiz, kanit_not: [{ hafta: isoHafta(gecenHafta), dakika: 75, notu: null }] };
 }

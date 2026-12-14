@@ -27,9 +27,9 @@ export function normalizeHex(s) {
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const hexYap = (r) => '#' + r.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
-const karistir = (a, b, t) => { const x = rgb(a), y = rgb(b); return hexYap(x.map((v, i) => v + (y[i] - v) * t)); };
+export const karistir = (a, b, t) => { const x = rgb(a), y = rgb(b); return hexYap(x.map((v, i) => v + (y[i] - v) * t)); };
 
-function parlaklik(hex) {
+export function parlaklik(hex) {
   const [r, g, b] = rgb(hex).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
@@ -37,6 +37,19 @@ function parlaklik(hex) {
 export function kontrast(a, b) {
   const [x, y] = [parlaklik(a), parlaklik(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
+}
+
+// on'u arka üzerinde eşiğe getirir: beyaza ya da siyaha doğru, hangisi daha az karışımla tutarsa (biri her zaman ≥ 4,58)
+export function kontrastaGetir(on, arka, esik) {
+  if (kontrast(on, arka) >= esik) return on;
+  let en = null;
+  for (const uc of ['#ffffff', '#000000']) {
+    for (let i = 1; i <= 20; i++) {
+      const aday = karistir(on, uc, i / 20);
+      if (kontrast(aday, arka) >= esik) { if (!en || i < en.i) en = { i, aday }; break; }
+    }
+  }
+  return en ? en.aday : (kontrast('#ffffff', arka) >= kontrast('#000000', arka) ? '#ffffff' : '#000000');
 }
 
 export function kitDegiskenleri(kit) {

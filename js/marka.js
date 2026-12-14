@@ -1,7 +1,9 @@
 // Marka sekmesi: yazı tipi, üç renk (zemin, yazı, vurgu) ve logo. Kayıt public.marka'ya (006);
 // üretim video/araclar/marka-al.mjs ile aynı kitDegiskenleri() türetmesini kullanır, önizleme burada aynısını gösterir.
+// Altta "Öğrendiklerim": markanın ve genel aktif dersleri (zevk_dersi, migration 008; Sil → zevk_dersi_sil) ve stil sayaçları.
 import { el, toast, durum } from './ortak.js';
 import { BKT_KIT, normalizeHex, kontrast, kitDegiskenleri } from './marka-renk.js';
+import { stilSayaclari, stilBaslik } from './stil-sayac.js';
 
 const MARKA_KOD = 'bkt';
 const ORNEK = 'Ağaçlı Şişli İğne — Randevunuz hazır';
@@ -23,6 +25,57 @@ function fontYukle(f) {
     yuklenen.set(f.id, yuz.load().then((y) => { document.fonts.add(y); return y; }).catch(() => null));
   }
   return yuklenen.get(f.id);
+}
+
+const tabloYokMu = (h) => /(does not exist|schema cache|PGRST205)/i.test(`${h?.message || ''} ${h?.code || ''}`);
+
+function ogrendiklerim(db, kod) {
+  const kutu = el('section', { sinif: 'kart ogrendiklerim' }, el('h2', {}, 'Öğrendiklerim'),
+    el('p', { sinif: 'kucuk-metin' }, 'Plan notlarından ve düzeltmelerden çıkan kurallar; ajan her planda uygular. Sildiğin ders artık uygulanmaz.'));
+  const govde = el('div', {}, el('p', { sinif: 'kucuk-metin' }, 'Yükleniyor…'));
+  kutu.append(govde);
+  (async () => {
+    const sec = 'id,ders,marka_kod,kaynak,olusturma';
+    const [mk, gn, is] = await Promise.all([
+      db.from('zevk_dersi').select(sec).eq('aktif', true).eq('marka_kod', kod).order('olusturma', { ascending: false }),
+      db.from('zevk_dersi').select(sec).eq('aktif', true).is('marka_kod', null).order('olusturma', { ascending: false }),
+      db.from('istek').select('plan,icerik_id,duzelt_sayisi').eq('marka_kod', kod).eq('uretim_adim', 'video'),
+    ]);
+    const parcalar = [];
+    const dHata = mk.error || gn.error;
+    if (dHata) {
+      parcalar.push(el('p', { sinif: 'istek-hata' }, tabloYokMu(dHata) ? 'Dersler alınamadı: migration 008 SQL Editor\'da çalıştırılmalı.' : 'Dersler alınamadı: ' + dHata.message));
+    } else {
+      const dersler = [...mk.data, ...gn.data].sort((a, b) => String(b.olusturma).localeCompare(String(a.olusturma)));
+      if (!dersler.length) parcalar.push(el('p', { sinif: 'kucuk-metin' }, 'Henüz ders yok. Plan notların ve düzeltmelerinden genel kurallar burada birikir.'));
+      for (const d of dersler) {
+        const sil = el('button', { type: 'button', sinif: 'dugme ikincil kucuk' }, 'Sil');
+        const satir = el('div', { sinif: 'ders-satir' },
+          el('span', {}, d.ders, d.marka_kod == null ? el('span', { sinif: 'ders-genel' }, 'genel') : null), sil);
+        sil.addEventListener('click', async () => {
+          sil.disabled = true;
+          const { error } = await db.rpc('zevk_dersi_sil', { p_id: d.id });
+          if (error) { sil.disabled = false; toast('Ders silinemedi: ' + error.message, true); return; }
+          satir.remove();
+          toast('Ders silindi; artık uygulanmaz.');
+        });
+        parcalar.push(satir);
+      }
+    }
+    // Stil sayaçları: düzeltmesiz onaylanan / düzeltilen videolar (dinleyicinin ajana verdiğiyle aynı kural)
+    let sayaclar = {};
+    if (!is.error) {
+      const idler = [...new Set((is.data || []).map((x) => x.icerik_id).filter(Boolean))];
+      const ic = idler.length ? await db.from('icerik').select('id,durum').in('id', idler) : { data: [] };
+      if (!ic.error) sayaclar = stilSayaclari((is.data || []).filter((x) => x.icerik_id), ic.data || []);
+    }
+    const stiller = Object.keys(sayaclar).sort();
+    parcalar.push(el('div', { sinif: 'stil-sayaclari' }, el('b', {}, 'Stiller'),
+      ...(stiller.length ? stiller.map((a) => el('p', {}, `${stilBaslik(a)}: ${sayaclar[a].onay} onay, ${sayaclar[a].duzelt} düzelt`))
+        : [el('p', { sinif: 'kucuk-metin' }, 'Henüz onaylanan ya da düzeltilen video yok.')])));
+    govde.replaceChildren(...parcalar);
+  })();
+  return kutu;
 }
 
 export async function markaSekmesi(kok, db) {
@@ -158,7 +211,8 @@ export async function markaSekmesi(kok, db) {
       el('label', { for: 'marka-logo', sinif: 'ust-bosluk' }, 'Logo (Malzeme\'deki logolar)'), logo,
       durumSatiri,
       el('div', { sinif: 'marka-dugmeler' }, kaydet, sifirla)),
-    el('section', { sinif: 'marka-onizleme' }, dikey, kapak));
+    el('section', { sinif: 'marka-onizleme' }, dikey, kapak),
+    ogrendiklerim(db, MARKA_KOD));
   guncelle();
   logoGuncelle();
 }
