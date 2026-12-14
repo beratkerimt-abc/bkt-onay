@@ -24,7 +24,9 @@ export const YER_TUTUCU = /\[BERAT:[^\]]*\]/;
 export const YER_TUTUCU_BOL = /(\[BERAT:[^\]]*\])/;
 
 export const $ = (s) => document.querySelector(s);
-export const durum = { sekme: 'bekleyen', bekleyen: [], gecmis: [], sonYukleme: 0, yukleniyor: false };
+export const durum = {
+  sekme: 'isler', icerikler: [], istekler: [], dersler: new Map(), markalar: ['bkt'], nabiz: null, sonYukleme: 0, yukleniyor: false,
+};
 // supabase-js istemcisi ya da ?demo modunda demoIstemci(); tüm modüller bunu kullanır
 export const baglanti = { db: null };
 

@@ -107,7 +107,7 @@ function malzemeKarti(m, db, yeniden) {
       const metin = `Bu malzemeyle içerik: ${m.ad}${m.notu ? ' — ' + m.notu : ''}`;
       const { error } = await db.from('istek').insert({ metin, malzeme_id: m.id });
       if (error) { toast('İstek oluşturulamadı: ' + error.message, true); return; }
-      toast('İstek oluşturuldu; İstek sekmesinde görünür.');
+      toast("İstek oluşturuldu; İşler'de görünür.");
     },
   }, 'Bununla içerik iste');
   const sil = el('button', { type: 'button', sinif: 'dugme tehlike kucuk' }, 'Sil');

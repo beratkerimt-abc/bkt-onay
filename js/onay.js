@@ -1,60 +1,9 @@
-// Onay sekmeleri: bekleyen içerikler ve son kararlar.
+// Onay kartları: video onayı (bekleyenKart) ve karar sonrası kart (gecmisKart, paylaşım bölümüyle).
+// Liste ve yerleşim isler.js'te; kart karardan sonra guncelle(satir) çağırır (null → listeyi yeniden yükle).
 import {
-  $, el, durum, baglanti, guvenliUrl, tarihYaz, zamanYaz, toast,
+  el, baglanti, guvenliUrl, tarihYaz, zamanYaz, toast,
   ARSIV_SAAT, PLATFORMLAR, SINIR, AYAK, FORMAT, DURUM, YER_TUTUCU, YER_TUTUCU_BOL,
 } from './ortak.js';
-
-export async function yukle() {
-  if (durum.yukleniyor) return;
-  durum.yukleniyor = true;
-  $('#yenile').disabled = true;
-  try {
-    const db = baglanti.db;
-    const [b, g] = await Promise.all([
-      db.from('icerik').select('*').eq('durum', 'onay_bekliyor')
-        .order('tarih', { ascending: true }).order('onay_bekliyor_zamani', { ascending: true }),
-      db.from('icerik').select('*').in('durum', Object.keys(DURUM))
-        .order('guncelleme', { ascending: false }).limit(20),
-    ]);
-    if (b.error) throw b.error;
-    if (g.error) throw g.error;
-    durum.bekleyen = b.data || [];
-    durum.gecmis = g.data || [];
-    durum.sonYukleme = Date.now();
-    ciz();
-  } catch (e) {
-    toast('Liste alınamadı: ' + ((e && e.message) || e), true);
-  } finally {
-    durum.yukleniyor = false;
-    $('#yenile').disabled = false;
-  }
-}
-
-export function sayaclariGuncelle() {
-  const n = durum.bekleyen.length;
-  $('#sayac').textContent = String(n);
-  $('#sayac').hidden = n === 0;
-  document.title = (n ? `(${n}) ` : '') + 'BKT Onay';
-  for (const b of document.querySelectorAll('.sekme')) b.setAttribute('aria-selected', String(b.dataset.sekme === durum.sekme));
-}
-
-export function ciz() {
-  sayaclariGuncelle();
-  if (durum.sekme !== 'bekleyen' && durum.sekme !== 'gecmis') return; // diğer sekmeler kendi modülünde
-  const kap = $('#kartlar');
-  kap.replaceChildren();
-  if (durum.sekme === 'bekleyen') {
-    if (!durum.bekleyen.length) {
-      kap.append(el('div', { sinif: 'bos' }, el('b', {}, 'Bekleyen içerik yok'), 'Prodüktör yeni içerikleri her sabah 07:50\'den sonra buraya bırakır.'));
-    } else {
-      for (const r of durum.bekleyen) kap.append(bekleyenKart(r));
-    }
-  } else if (!durum.gecmis.length) {
-    kap.append(el('div', { sinif: 'bos' }, el('b', {}, 'Henüz karar yok'), 'Verdiğin son 20 karar burada görünür.'));
-  } else {
-    for (const r of durum.gecmis) kap.append(gecmisKart(r));
-  }
-}
 
 // ---------- kart parçaları ----------
 function etiketler(r, ilk) {
@@ -168,7 +117,7 @@ function secenekBolumu(r, secim, degisti) {
 
 // ---------- karar ----------
 // secim: A/B kartında { kod }, tek seçenekli kartta null; metinler(): o an gösterilen seçeneğin metinleri
-function kararBolumu(r, secim, metinler) {
+function kararBolumu(r, secim, metinler, guncelle) {
   const alan = el('div', { sinif: 'karar-alan', hidden: true });
   let acik = null;
   const dugmeler = {
@@ -191,13 +140,13 @@ function kararBolumu(r, secim, metinler) {
       const secimNotu = secim && el('p', { sinif: 'ipucu' }, `Seçenek ${secim.kod} onaylanacak.`);
       if (typeof li === 'string' && YER_TUTUCU.test(li)) {
         const ek = el('textarea', { id: `ek-${r.id}`, rows: '3', maxlength: '600', placeholder: 'Ör. Geçen ay bir kliniğin randevu formunu kurarken şunu gördüm: …' });
-        gonder.addEventListener('click', () => karar(r, 'onaylandi', null, ek.value, gonder, { secenek: secenekKodu() }));
+        gonder.addEventListener('click', () => karar(r, 'onaylandi', null, ek.value, gonder, { secenek: secenekKodu() }, guncelle));
         return [secimNotu, el('label', { for: `ek-${r.id}` }, 'LinkedIn için kendi cümlen'), ek,
           el('p', { sinif: 'ipucu' }, 'Metindeki sarı kısmın yerine geçer. Boş bırakırsan o kısım silinir.'),
           el('div', { sinif: 'satir' }, vazgec(), gonder)].filter(Boolean);
       }
-      gonder.addEventListener('click', () => karar(r, 'onaylandi', null, null, gonder, { secenek: secenekKodu() }));
-      return [secimNotu, el('p', { sinif: 'ipucu' }, 'Onaylayınca Son kararlar sekmesinde indirme ve metin kopyalama düğmeleri çıkar.'),
+      gonder.addEventListener('click', () => karar(r, 'onaylandi', null, null, gonder, { secenek: secenekKodu() }, guncelle));
+      return [secimNotu, el('p', { sinif: 'ipucu' }, "Onaylayınca kart Senden bekleyenler'de paylaşıma hazır olur: indirme ve metin kopyalama düğmeleri orada."),
         el('div', { sinif: 'satir' }, vazgec(), gonder)].filter(Boolean);
     }
     if (tur === 'duzelt') {
@@ -205,7 +154,7 @@ function kararBolumu(r, secim, metinler) {
       const kural = el('input', { type: 'checkbox', id: `kh-${r.id}` });
       const gonder = el('button', { type: 'button', sinif: 'dugme ana', disabled: true }, 'Düzeltmeye gönder');
       not.addEventListener('input', () => { gonder.disabled = !not.value.trim(); });
-      gonder.addEventListener('click', () => karar(r, 'duzelt', not.value, null, gonder, { kuralHatasi: kural.checked }));
+      gonder.addEventListener('click', () => karar(r, 'duzelt', not.value, null, gonder, { kuralHatasi: kural.checked }, guncelle));
       return [el('label', { for: `not-${r.id}` }, 'Ne değişsin?'), not,
         el('label', { sinif: 'kutu-satir', for: `kh-${r.id}` }, kural, 'Kural hatası (yanlış iddia, izin, sektör kuralı)'),
         el('p', { sinif: 'ipucu' }, 'Yazar ajan ertesi sabah bu notla yeniden yazar; içerik tekrar önüne gelir.'),
@@ -213,7 +162,7 @@ function kararBolumu(r, secim, metinler) {
     }
     const not = el('textarea', { id: `ret-${r.id}`, rows: '3', maxlength: '1000', placeholder: 'Ör. Konu bu hafta için uygun değil.' });
     const gonder = el('button', { type: 'button', sinif: 'dugme tehlike-dolu' }, 'Reddet');
-    gonder.addEventListener('click', () => karar(r, 'reddedildi', not.value, null, gonder));
+    gonder.addEventListener('click', () => karar(r, 'reddedildi', not.value, null, gonder, {}, guncelle));
     return [el('label', { for: `ret-${r.id}` }, 'Neden? (isteğe bağlı)'), not,
       el('p', { sinif: 'ipucu' }, 'Bu içerik yayınlanmaz. Nedeni Analist haftalık raporda kullanır.'),
       el('div', { sinif: 'satir' }, vazgec(), gonder)];
@@ -249,12 +198,12 @@ export function kararHatasi(e) {
 }
 
 const KARAR_MESAJI = {
-  onaylandi: 'Onaylandı. Son kararlar sekmesinden indirip paylaşabilirsin.',
+  onaylandi: 'Onaylandı. Kart paylaşıma hazır; indirip paylaşabilirsin.',
   duzelt: 'Düzeltmeye gönderildi.',
   reddedildi: 'Reddedildi.',
 };
 
-async function karar(r, tur, not, ek, dugme, ekstra = {}) {
+async function karar(r, tur, not, ek, dugme, ekstra, guncelle) {
   const eski = dugme.textContent;
   dugme.disabled = true;
   dugme.textContent = 'Kaydediliyor…';
@@ -264,31 +213,27 @@ async function karar(r, tur, not, ek, dugme, ekstra = {}) {
       p_secenek: ekstra.secenek || null, p_kural_hatasi: !!ekstra.kuralHatasi,
     });
     if (error) throw error;
-    durum.bekleyen = durum.bekleyen.filter((x) => x.id !== r.id);
-    durum.gecmis = [data || { ...r, durum: tur }, ...durum.gecmis.filter((x) => x.id !== r.id)].slice(0, 20);
-    const kart = document.querySelector(`.kart[data-id="${r.id}"]`);
-    if (kart) {
-      kart.classList.add('gidiyor');
-      setTimeout(() => { kart.remove(); if (!durum.bekleyen.length) ciz(); }, 220);
-    }
-    sayaclariGuncelle();
+    const yeni = data || { ...r, durum: tur };
+    const kart = dugme.closest('.kart');
+    if (kart) kart.classList.add('gidiyor');
+    setTimeout(() => guncelle(yeni), 220);
     toast(KARAR_MESAJI[tur]);
   } catch (e) {
     dugme.disabled = false;
     dugme.textContent = eski;
     toast(kararHatasi(e), true);
-    if (/onay beklemiyor/.test((e && e.message) || '')) yukle();
+    if (/onay beklemiyor/.test((e && e.message) || '')) guncelle(null);
   }
 }
 
-function bekleyenKart(r) {
+export function bekleyenKart(r, guncelle) {
   const ab = Array.isArray(r.secenekler) && r.secenekler.length >= 2;
   const secim = ab ? { kod: null } : null;
   const metinler = () => (ab ? (r.secenekler.find((s) => s.kod === secim.kod) || r.secenekler[0]).metinler : r.metinler);
   const metinYeri = el('div');
   const metniCiz = () => metinYeri.replaceChildren(metinKutusu(metinler()));
   metniCiz();
-  const kb = kararBolumu(r, secim, metinler);
+  const kb = kararBolumu(r, secim, metinler, guncelle);
   return el('article', { sinif: 'kart', 'data-id': r.id },
     etiketler(r),
     el('h2', {}, r.baslik || '(başlıksız)'),
@@ -302,7 +247,7 @@ function bekleyenKart(r) {
     kb.dom);
 }
 
-function gecmisKart(r) {
+export function gecmisKart(r, guncelle) {
   const [ad, ton] = DURUM[r.durum] || [r.durum, ''];
   const not = r.karar_notu || (r.durum === 'duzelt' ? r.duzelt_notu : null);
   return el('article', { sinif: 'kart', 'data-id': r.id },
@@ -311,12 +256,12 @@ function gecmisKart(r) {
     r.planlanan_zaman && el('p', { sinif: 'kucuk-metin' }, 'Planlanan: ' + zamanYaz(r.planlanan_zaman)),
     r.yayin_zamani && el('p', { sinif: 'kucuk-metin' }, 'Paylaşıldı: ' + zamanYaz(r.yayin_zamani)),
     not && notKutusu('Notun', not),
-    ['onaylandi', 'planlandi', 'yayinlandi'].includes(r.durum) && paylasimBolumu(r),
+    ['onaylandi', 'planlandi', 'yayinlandi'].includes(r.durum) && paylasimBolumu(r, guncelle),
     el('p', { sinif: 'kucuk-metin' }, 'Son değişiklik: ' + zamanYaz(r.guncelleme)));
 }
 
 // ---------- elle paylaşım (kanıt dönemi) ----------
-function paylasimBolumu(r) {
+function paylasimBolumu(r, guncelle) {
   const m = r.metinler && typeof r.metinler === 'object' ? r.metinler : {};
   const dosyalar = (Array.isArray(r.medya) ? r.medya : [])
     .map((x) => ({ ...(x || {}), url: guvenliUrl(x && x.url) })).filter((x) => x.url)
@@ -337,7 +282,7 @@ function paylasimBolumu(r) {
   const kopyalar = PLATFORMLAR.filter(([k]) => typeof m[k] === 'string' && m[k].trim())
     .map(([k, ad]) => el('button', { type: 'button', sinif: 'dugme ikincil kucuk', onclick: () => metniKopyala(m[k], ad) }, `Kopyala: ${ad}`));
   const paylastim = r.durum !== 'yayinlandi' && el('button', {
-    type: 'button', sinif: 'dugme ikincil kucuk', onclick: (e) => paylasildi(r, e.currentTarget),
+    type: 'button', sinif: 'dugme ikincil kucuk', onclick: (e) => paylasildi(r, e.currentTarget, guncelle),
   }, 'Paylaştım');
   return el('div', { sinif: 'paylasim' }, paylas, ...kopyalar, paylastim);
 }
@@ -374,13 +319,12 @@ export async function metniKopyala(metin, ad) {
   }
 }
 
-async function paylasildi(r, dugme) {
+async function paylasildi(r, dugme, guncelle) {
   dugme.disabled = true;
   try {
     const { data, error } = await baglanti.db.rpc('icerik_paylasildi', { p_id: r.id });
     if (error) throw error;
-    durum.gecmis = durum.gecmis.map((x) => (x.id === r.id ? data : x));
-    ciz();
+    guncelle(data || { ...r, durum: 'yayinlandi' });
     toast('Yayınlandı olarak işaretlendi.');
   } catch (e) {
     dugme.disabled = false;

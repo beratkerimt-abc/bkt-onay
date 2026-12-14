@@ -1,8 +1,7 @@
-// Başlangıç: oturum, sekmeler, demo modu.
-import { $, durum, baglanti, toast, goster, AYAR, DEMO } from './ortak.js';
-import { yukle, ciz } from './onay.js';
+// Başlangıç: oturum, alt menü (İşler · Malzeme · Ayarlar), demo modu.
+import { $, el, durum, baglanti, toast, goster, AYAR, DEMO } from './ortak.js';
+import { yukle, ciz } from './isler.js';
 import { takvimSekmesi } from './takvim.js';
-import { istekSekmesi } from './istek.js';
 import { kanitSekmesi } from './kanit.js';
 import { malzemeSekmesi } from './malzeme.js';
 import { markaSekmesi } from './marka.js';
@@ -29,21 +28,30 @@ async function oturumuAc() {
   await yukle();
 }
 
-// Onay sekmeleri onay.js'te; diğerleri kendi modülünde çizilir
+// Ayarlar: Marka · Takvim · Kanıt alt şeridi; seçim durum.sekme'ye yazılır (modüllerin geç-yanıt korumaları aynen çalışır)
+const AYARLAR = [['marka', 'Marka', markaSekmesi], ['takvim', 'Takvim', takvimSekmesi], ['kanit', 'Kanıt', kanitSekmesi]];
+let sonAyar = 'marka';
+function ayarlarCiz() {
+  const icerik = el('div', { id: 'ayar-icerik' });
+  const serit = el('div', { sinif: 'ayar-serit', role: 'tablist' }, ...AYARLAR.map(([k, ad]) => el('button', {
+    type: 'button', sinif: 'ayar-alt', role: 'tab', id: `ayar-${k}`, 'aria-selected': String(k === durum.sekme),
+    onclick: () => { durum.sekme = k; sonAyar = k; sekmeCiz(); },
+  }, ad)));
+  $('#kartlar').replaceChildren(serit, icerik);
+  AYARLAR.find(([k]) => k === durum.sekme)[2](icerik, baglanti.db);
+}
+
 function sekmeCiz() {
-  ciz();
-  if (durum.sekme === 'takvim') takvimSekmesi($('#kartlar'), baglanti.db);
-  if (durum.sekme === 'istek') istekSekmesi($('#kartlar'), baglanti.db);
-  if (durum.sekme === 'kanit') kanitSekmesi($('#kartlar'), baglanti.db);
+  ciz(); // sayaç + alt menü seçimi; İşler'deyse akış
   if (durum.sekme === 'malzeme') malzemeSekmesi($('#kartlar'), baglanti.db);
-  if (durum.sekme === 'marka') markaSekmesi($('#kartlar'), baglanti.db);
+  if (AYARLAR.some(([k]) => k === durum.sekme)) ayarlarCiz();
 }
 for (const b of document.querySelectorAll('.sekme')) {
   b.addEventListener('click', () => {
-    durum.sekme = b.dataset.sekme;
+    durum.sekme = b.dataset.sekme === 'ayarlar' ? sonAyar : b.dataset.sekme;
     sekmeCiz();
     window.scrollTo({ top: 0 });
-    b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); // telefonda şerit dışındaki sekme görünür alana gelsin
+    if (durum.sekme === 'isler') yukle(); // İşler'e dokunmak listeyi tazeler
   });
 }
 $('#yenile').addEventListener('click', async () => { await yukle(); sekmeCiz(); });
@@ -67,8 +75,8 @@ async function basla() {
   baglanti.db = sb;
   sb.auth.onAuthStateChange((olay) => {
     if (olay === 'SIGNED_OUT') {
-      durum.bekleyen = [];
-      durum.gecmis = [];
+      durum.icerikler = [];
+      durum.istekler = [];
       $('#kartlar').replaceChildren();
       goster('giris');
     }
