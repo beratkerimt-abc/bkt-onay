@@ -216,6 +216,8 @@ export function istekKarti(i, db, yeniden, dersler = []) {
     i.hemen && planAdimi && ['sirada', 'uretiliyor'].includes(i.uretim_durum) && i.plan_notu
       && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Plan notun'), i.plan_notu),
     i.hemen && i.uretim_durum === 'hata' && i.uretim_notu && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Neden'), i.uretim_notu),
+    // Sıradaki işte not yalnız beklemeyi açıklar (ör. Claude kullanım sınırı); iş alınınca dinleyici siler
+    i.hemen && i.uretim_durum === 'sirada' && i.uretim_notu && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Bekliyor'), i.uretim_notu),
     ...dersler.map((d) => ogrendimSatiri(d, db)),
     i.yanit && el('div', { sinif: 'not-kutu' }, el('b', {}, 'Yanıt'), i.yanit),
     el('p', { sinif: 'kucuk-metin' }, 'Gönderildi: ' + zamanYaz(i.olusturma)
